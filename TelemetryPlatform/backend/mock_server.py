@@ -6,8 +6,9 @@ import sqlite3
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime
-from flask import Flask, Response, jsonify, request
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 
 app = Flask(__name__)
@@ -61,10 +62,26 @@ def calculate_battery_percent(v: float) -> int:
     return max(0, min(100, int(ratio * 50)))
 
 
+@contextmanager
+def get_db_connection():
+    """Creates a configured SQLite connection with FK enforcement, busy timeout, and atomic commit/close."""
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def init_db():
     """Initialize SQLite database tables (System Config, Hot/Cold Path, and Mobile App tables)."""
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_db_connection() as conn:
         cursor = conn.cursor()
+        cursor.execute("PRAGMA journal_mode = WAL")
 
         # 1. System configuration table for rule thresholds (Data-Driven)
         cursor.execute(
@@ -150,7 +167,16 @@ def init_db():
             """
         )
 
-        conn.commit()
+        # Performance indexes for history queries and session point lookups
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_telemetry_logs_timestamp ON telemetry_logs (timestamp)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_safety_events_timestamp ON safety_events (timestamp)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_telemetry_points_session_rel ON telemetry_points (session_id, rel_time_ms)"
+        )
 
 
 def evaluate_and_route(cursor, measurement, timestamp_str, prefix=""):
@@ -165,15 +191,19 @@ def evaluate_and_route(cursor, measurement, timestamp_str, prefix=""):
     bat_crit = config.get("BATTERY_CRITICAL_MIN", 6.4)
     obs_crit = config.get("OBSTACLE_CRITICAL_CM", 5.0)
 
+    bat_val = float(measurement.get("bat", 8.4))
+    s1_val = float(measurement.get("s1", 50))
+    s2_val = float(measurement.get("s2", 50))
+
     is_critical = False
     rule_broken = None
     message = "OK"
 
-    if measurement["bat"] <= bat_crit:
+    if bat_val <= bat_crit:
         is_critical = True
         rule_broken = "BATTERY_CRITICAL"
         message = f"{prefix}Kritikus akkufeszültség ({measurement['bat']}V)!"
-    elif measurement["s1"] <= obs_crit or measurement["s2"] <= obs_crit:
+    elif s1_val <= obs_crit or s2_val <= obs_crit:
         is_critical = True
         rule_broken = "OBSTACLE_COLLISION"
         message = f"{prefix}Ütközésveszély! Túl közeli akadály ({min(measurement['s1'], measurement['s2'])}cm)."
@@ -216,6 +246,7 @@ def generate_simulation_step():
             combat_ticks -= 1
             s1 = random.randint(2, 12)
             s2 = random.randint(2, 12)
+            s3 = random.randint(6, 18)
             pwma = random.randint(210, 255)
             pwmb = random.randint(210, 255)
             state_label = "COMBAT_PUSH"
@@ -227,12 +258,14 @@ def generate_simulation_step():
                 pwma, pwmb = 0, 0
                 s1 = random.randint(35, 65)
                 s2 = random.randint(35, 65)
+                s3 = random.randint(35, 65)
                 state_label = "IDLE_SCAN"
             else:
                 pwma = random.randint(90, 140)
                 pwmb = random.randint(90, 140)
                 s1 = random.randint(15, 60)
                 s2 = random.randint(15, 60)
+                s3 = random.randint(15, 60)
                 state_label = "ROAMING"
 
         # Battery discharge + realistic load drop (occasionally dipping <= 6.4V in heavy combat)
@@ -248,12 +281,13 @@ def generate_simulation_step():
             "bat": bat,
             "s1": s1,
             "s2": s2,
+            "s3": s3,
             "pwmA": pwma,
             "pwmB": pwmb,
             "state": state_label,
         }
 
-        with sqlite3.connect(DB_PATH) as conn:
+        with get_db_connection() as conn:
             cursor = conn.cursor()
 
             # 1. Route to Hot or Cold Path via Data-Driven Rule Engine
@@ -273,7 +307,6 @@ def generate_simulation_step():
                 """,
                 (rel_ms, bat, current_sim_session_id),
             )
-            conn.commit()
 
         robot_state.update(fake_data)
         robot_state["path"] = path
@@ -311,8 +344,10 @@ def get_telemetry():
     if simulator_running:
         generate_simulation_step()
 
-    response_data = robot_state.copy()
-    response_data["is_simulating"] = simulator_running
+    with sim_lock:
+        response_data = robot_state.copy()
+        response_data["is_simulating"] = simulator_running
+    response_data["bat_pct"] = calculate_battery_percent(float(response_data.get("bat", 8.4)))
     return jsonify(response_data), 200
 
 
@@ -320,15 +355,17 @@ def get_telemetry():
 def start_simulator():
     """Starts simulated telemetry generation and creates a new session in SQLite."""
     global simulator_running, current_sim_session_id, current_sim_start_time, sim_battery_ocv, last_sim_step_time, combat_ticks
-    if not simulator_running:
-        simulator_running = True
+    with sim_lock:
+        if simulator_running:
+            return jsonify({"status": "ok", "session_id": current_sim_session_id, "message": "Már fut."}), 200
+
         sim_battery_ocv = 8.35
         combat_ticks = 0
         current_sim_start_time = time.time()
-        last_sim_step_time = time.time()
+        last_sim_step_time = current_sim_start_time
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        with sqlite3.connect(DB_PATH) as conn:
+        with get_db_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -338,43 +375,47 @@ def start_simulator():
                 ("MATCH", now_str),
             )
             current_sim_session_id = cursor.lastrowid
-            conn.commit()
 
-        threading.Thread(target=simulator_fallback_worker, daemon=True).start()
-        return (
-            jsonify(
-                {
-                    "status": "ok",
-                    "session_id": current_sim_session_id,
-                    "message": f"Szimulátor elindítva (Új Session #{current_sim_session_id}).",
-                }
-            ),
-            200,
-        )
-    return jsonify({"status": "ok", "session_id": current_sim_session_id, "message": "Már fut."}), 200
+        simulator_running = True
+        session_id = current_sim_session_id
+
+    threading.Thread(target=simulator_fallback_worker, daemon=True).start()
+    return (
+        jsonify(
+            {
+                "status": "ok",
+                "session_id": session_id,
+                "message": f"Szimulátor elindítva (Új Session #{session_id}).",
+            }
+        ),
+        200,
+    )
 
 
 @app.route("/api/simulator/stop", methods=["POST"])
 def stop_simulator():
     """Stops telemetry generation and finalizes the current session in SQLite."""
     global simulator_running, current_sim_session_id, current_sim_start_time
-    saved_id = current_sim_session_id
-    simulator_running = False
+    with sim_lock:
+        saved_id = current_sim_session_id
+        start_time = current_sim_start_time
+        end_vbat = robot_state.get("bat", 8.4)
+        simulator_running = False
+        current_sim_session_id = None
+        current_sim_start_time = None
 
-    if current_sim_session_id and current_sim_start_time:
-        duration_ms = int((time.time() - current_sim_start_time) * 1000)
+    if saved_id and start_time:
+        duration_ms = int((time.time() - start_time) * 1000)
         try:
-            with sqlite3.connect(DB_PATH) as conn:
+            with get_db_connection() as conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "UPDATE sessions SET duration_ms = ?, end_vbat = ? WHERE id = ?",
-                    (duration_ms, robot_state.get("bat", 8.4), current_sim_session_id),
+                    (duration_ms, end_vbat, saved_id),
                 )
-                conn.commit()
         except Exception as e:
             print(f"[Simulator Stop Error] {e}")
 
-    current_sim_session_id = None
     return (
         jsonify(
             {
@@ -400,19 +441,27 @@ def shutdown_server():
 @app.route("/api/database/clear", methods=["DELETE"])
 def clear_database():
     """Clear all generated telemetry logs, safety events, and sessions, resetting auto-increment IDs."""
-    global simulator_running, current_sim_session_id
-    simulator_running = False
-    current_sim_session_id = None
-    with sqlite3.connect(DB_PATH) as conn:
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM telemetry_logs")
-        cursor.execute("DELETE FROM safety_events")
-        cursor.execute("DELETE FROM telemetry_points")
-        cursor.execute("DELETE FROM sessions")
-        cursor.execute(
-            "DELETE FROM sqlite_sequence WHERE name IN ('telemetry_logs', 'safety_events', 'sessions', 'telemetry_points')"
-        )
-        conn.commit()
+    global simulator_running, current_sim_session_id, current_sim_start_time
+    with sim_lock:
+        simulator_running = False
+        current_sim_session_id = None
+        current_sim_start_time = None
+        robot_state["last_alert"] = None
+        robot_state["last_message"] = None
+        robot_state["path"] = "COLD"
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM telemetry_logs")
+            cursor.execute("DELETE FROM safety_events")
+            cursor.execute("DELETE FROM telemetry_points")
+            cursor.execute("DELETE FROM sessions")
+            seq_exists = cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
+            ).fetchone()
+            if seq_exists:
+                cursor.execute(
+                    "DELETE FROM sqlite_sequence WHERE name IN ('telemetry_logs', 'safety_events', 'sessions', 'telemetry_points')"
+                )
     return (
         jsonify(
             {
@@ -431,8 +480,16 @@ def post_command():
     Expects a command (F, B, L, R, S) in the JSON body and updates
     the global robot_state (state, pwmA, pwmB).
     """
-    data = request.get_json(silent=True) or {}
-    cmd = (data.get("command") or data.get("cmd") or "").strip().upper()
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return (
+            jsonify({"status": "error", "message": "Érvénytelen JSON kérés formátum."}),
+            400,
+        )
+
+    cmd = str(data.get("command") or data.get("cmd") or "").strip().upper()
 
     command_map = {
         "F": {"state": "FORWARD", "pwmA": 255, "pwmB": 255},
@@ -442,10 +499,23 @@ def post_command():
         "S": {"state": "STOP", "pwmA": 0, "pwmB": 0},
     }
 
-    if "mode" in data and data["mode"] in ("MANUAL", "AUTO"):
-        robot_state["mode"] = data["mode"]
+    if "mode" in data:
+        mode = str(data["mode"]).strip().upper()
+        if mode not in ("MANUAL", "AUTO"):
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "message": "Érvénytelen üzemmód. Engedélyezett értékek: MANUAL, AUTO",
+                    }
+                ),
+                400,
+            )
+        with sim_lock:
+            robot_state["mode"] = mode
+            state_snapshot = robot_state.copy()
         if not cmd:
-            return jsonify({"status": "ok", "robot_state": robot_state}), 200
+            return jsonify({"status": "ok", "robot_state": state_snapshot}), 200
 
     if cmd not in command_map:
         return (
@@ -458,9 +528,11 @@ def post_command():
             400,
         )
 
-    robot_state.update(command_map[cmd])
+    with sim_lock:
+        robot_state.update(command_map[cmd])
+        state_snapshot = robot_state.copy()
 
-    return jsonify({"status": "ok", "command": cmd, "robot_state": robot_state}), 200
+    return jsonify({"status": "ok", "command": cmd, "robot_state": state_snapshot}), 200
 
 
 @app.route("/api/history", methods=["GET"])
@@ -471,16 +543,33 @@ def get_history():
     ?type=cold (normal logs), ?type=hot (alerts), or ?type=all (both).
     Optional search keyword filter: ?q=query
     """
-    req_type = request.args.get("type", "all").lower()
+    req_type = (request.args.get("type") or "all").strip().lower()
+    if req_type not in ("all", "cold", "hot"):
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": "Érvénytelen típus. Engedélyezett értékek: all, cold, hot",
+                }
+            ),
+            400,
+        )
+
+    try:
+        limit = max(1, min(500, int(request.args.get("limit", 100))))
+    except (TypeError, ValueError):
+        limit = 100
+
     q = (request.args.get("q") or "").strip().lower()
     results = []
 
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_db_connection() as conn:
         cursor = conn.cursor()
 
         if req_type in ("hot", "all"):
             rows = cursor.execute(
-                "SELECT timestamp, rule_name, message, raw_measurement FROM safety_events ORDER BY id DESC LIMIT 100"
+                "SELECT timestamp, rule_name, message, raw_measurement FROM safety_events ORDER BY id DESC LIMIT ?",
+                (limit,),
             ).fetchall()
             for row in rows:
                 meas = json.loads(row[3]) if row[3] else {}
@@ -491,12 +580,18 @@ def get_history():
                     "message": row[2],
                     "data": meas,
                 }
-                if not q or q in item["rule_broken"].lower() or q in item["message"].lower() or q in json.dumps(meas).lower():
+                if (
+                    not q
+                    or q in (item["rule_broken"] or "").lower()
+                    or q in (item["message"] or "").lower()
+                    or q in json.dumps(meas).lower()
+                ):
                     results.append(item)
 
         if req_type in ("cold", "all"):
             rows = cursor.execute(
-                "SELECT timestamp, raw_measurement, status FROM telemetry_logs ORDER BY id DESC LIMIT 100"
+                "SELECT timestamp, raw_measurement, status FROM telemetry_logs ORDER BY id DESC LIMIT ?",
+                (limit,),
             ).fetchall()
             for row in rows:
                 meas = json.loads(row[1]) if row[1] else {}
@@ -507,13 +602,16 @@ def get_history():
                     "message": "OK",
                     "data": meas,
                 }
-                if not q or q in json.dumps(meas).lower() or q in item["timestamp"].lower():
+                if not q or q in json.dumps(meas).lower() or q in (item["timestamp"] or "").lower():
                     results.append(item)
 
         if req_type == "all":
-            results.sort(key=lambda x: x["timestamp"], reverse=True)
+            results.sort(
+                key=lambda x: str(x["timestamp"] or "").replace("T", " ").rstrip("Z"),
+                reverse=True,
+            )
 
-    return jsonify({"items": results[:100]}), 200
+    return jsonify({"items": results[:limit]}), 200
 
 
 @app.route("/api/sessions", methods=["POST"])
@@ -523,16 +621,45 @@ def upload_session():
     Persists session summary in 'sessions', raw points in 'telemetry_points',
     and routes each point through the Data-Driven Rule Engine (evaluate_and_route).
     """
-    data = request.get_json(silent=True) or {}
-    session_type = data.get("session_type", "FREE_ROAM")
-    created_at = data.get("created_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    duration_ms = int(data.get("duration_ms", 0))
-    start_vbat = float(data.get("start_vbat", 8.4))
-    end_vbat = float(data.get("end_vbat", 8.4))
-    notes = data.get("notes", "")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "message": "Érvénytelen JSON kérés."}), 400
+
+    session_type = str(data.get("session_type") or "FREE_ROAM").strip()
+    created_at = str(data.get("created_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")).strip()
+    notes = str(data.get("notes") or "")
     points = data.get("points", [])
 
-    with sqlite3.connect(DB_PATH) as conn:
+    if not isinstance(points, list):
+        return jsonify({"status": "error", "message": "A 'points' mezőnek listának kell lennie."}), 400
+
+    try:
+        duration_ms = int(data.get("duration_ms", 0))
+        start_vbat = float(data.get("start_vbat", 8.4))
+        end_vbat = float(data.get("end_vbat", 8.4))
+        if duration_ms < 0:
+            raise ValueError("A duration_ms nem lehet negatív.")
+
+        parsed_points = []
+        for idx, p in enumerate(points):
+            if not isinstance(p, dict):
+                raise ValueError(f"A(z) {idx}. mérési pont nem objektum.")
+            parsed_points.append(
+                (
+                    int(p.get("rel_time_ms", 0)),
+                    float(p.get("vbat", 8.4)),
+                    int(p.get("dist_l", 50)),
+                    int(p.get("dist_r", 50)),
+                    int(p.get("line_l", 0)),
+                    int(p.get("line_r", 0)),
+                    int(p.get("pwm_l", 0)),
+                    int(p.get("pwm_r", 0)),
+                )
+            )
+    except (TypeError, ValueError) as exc:
+        return jsonify({"status": "error", "message": f"Hibás adatformátum: {exc}"}), 400
+
+    with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
             """
@@ -544,15 +671,7 @@ def upload_session():
         session_id = cursor.lastrowid
 
         point_records = []
-        for p in points:
-            rel_time = int(p.get("rel_time_ms", 0))
-            vbat = float(p.get("vbat", 8.4))
-            dist_l = int(p.get("dist_l", 50))
-            dist_r = int(p.get("dist_r", 50))
-            line_l = int(p.get("line_l", 0))
-            line_r = int(p.get("line_r", 0))
-            pwm_l = int(p.get("pwm_l", 0))
-            pwm_r = int(p.get("pwm_r", 0))
+        for rel_time, vbat, dist_l, dist_r, line_l, line_r, pwm_l, pwm_r in parsed_points:
             point_records.append((session_id, rel_time, vbat, dist_l, dist_r, line_l, line_r, pwm_l, pwm_r))
 
             # Route each mobile measurement through the unified Data-Driven Rule Engine
@@ -575,20 +694,18 @@ def upload_session():
                 point_records,
             )
 
-        conn.commit()
-
     return jsonify({
         "status": "success",
         "session_id": session_id,
-        "saved_points": len(points),
-        "message": f"Munkamenet #{session_id} sikeresen mentve ({len(points)} pont)."
+        "saved_points": len(parsed_points),
+        "message": f"Munkamenet #{session_id} sikeresen mentve ({len(parsed_points)} pont)."
     }), 201
 
 
 @app.route("/api/sessions", methods=["GET"])
 def get_sessions():
     """Returns a summary list of all recorded sessions."""
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_db_connection() as conn:
         cursor = conn.cursor()
         rows = cursor.execute(
             """
@@ -619,8 +736,23 @@ def get_sessions():
 @app.route("/api/sessions/<int:session_id>/points", methods=["GET"])
 def get_session_points(session_id):
     """Returns all telemetry points for a given session."""
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_db_connection() as conn:
         cursor = conn.cursor()
+        exists = cursor.execute(
+            "SELECT 1 FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if not exists:
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "message": f"A(z) #{session_id} munkamenet nem található.",
+                    }
+                ),
+                404,
+            )
+
         rows = cursor.execute(
             """
             SELECT rel_time_ms, vbat, dist_l, dist_r, line_l, line_r, pwm_l, pwm_r
@@ -644,6 +776,21 @@ def get_session_points(session_id):
                 "pwm_r": r[7]
             })
     return jsonify({"session_id": session_id, "points": points}), 200
+
+
+@app.errorhandler(404)
+def handle_not_found(_err):
+    return jsonify({"status": "error", "message": "A kért végpont nem található."}), 404
+
+
+@app.errorhandler(405)
+def handle_method_not_allowed(_err):
+    return jsonify({"status": "error", "message": "A HTTP metódus nem engedélyezett ezen a végponton."}), 405
+
+
+@app.errorhandler(500)
+def handle_internal_error(_err):
+    return jsonify({"status": "error", "message": "Belső szerverhiba történt."}), 500
 
 
 # Initialize the database on server startup
