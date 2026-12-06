@@ -9,14 +9,23 @@ echo "======================================================="
 echo "   SUMO ROBOT TELEMETRY SERVER STARTUP                 "
 echo "======================================================="
 
-# 1. Virtual environment activation
+# 1. Virtual environment activation (supports Backend/venv and root .venv)
 if [ -f "$ROOT_DIR/Backend/venv/bin/activate" ]; then
     source "$ROOT_DIR/Backend/venv/bin/activate"
+    PYTHON_CMD="python"
+elif [ -f "$ROOT_DIR/.venv/bin/activate" ]; then
+    source "$ROOT_DIR/.venv/bin/activate"
     PYTHON_CMD="python"
 elif command -v python3 &> /dev/null; then
     PYTHON_CMD="python3"
 else
     echo "[ERROR] Python virtual environment not found!"
+    exit 1
+fi
+
+if ! "$PYTHON_CMD" -c "import flask, flask_cors" >/dev/null 2>&1; then
+    echo "[ERROR] Flask / flask-cors is missing in the selected Python environment ($PYTHON_CMD)."
+    echo "        Run: pip install -r \"$ROOT_DIR/Backend/requirements.txt\""
     exit 1
 fi
 
