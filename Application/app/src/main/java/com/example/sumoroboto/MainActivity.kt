@@ -50,7 +50,10 @@ class MainActivity : ComponentActivity() {
                                 isScanning = isScanning,
                                 onConnectDevice = { viewModel.connectDevice(it) },
                                 onStartScan = { viewModel.startBluetoothScan() },
-                                onRefresh = { viewModel.refreshDevices() }
+                                onRefresh = { viewModel.refreshDevices() },
+                                onStopScan = { viewModel.stopBluetoothScan() },
+                                onConnectVirtual = { viewModel.enterSidedoor() },
+                                onClearError = { viewModel.disconnectDevice() }
                             )
                         }
                         AppFlowState.MAIN -> {
