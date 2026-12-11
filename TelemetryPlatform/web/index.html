@@ -84,8 +84,8 @@
                     <span class="text-[11px] font-mono text-[#8B949E]">Motor:</span>
                     <span id="top-motor-status" class="text-[11px] font-mono font-bold text-[#8B949E]">IDLE</span>
                     <span class="text-[#2B3442]">|</span>
-                    <span id="vpn-status" class="text-[11px] font-mono font-bold text-[#10B981]">ONLINE</span>
-                    <span id="vpn-ping" class="text-[10px] font-mono text-[#8B949E]">24ms</span>
+                    <span id="vpn-status" class="text-[11px] font-mono font-bold text-[#8B949E]">CONNECTING</span>
+                    <span id="vpn-ping" class="text-[10px] font-mono text-[#8B949E]">--ms</span>
                 </div>
 
                 <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1F2630] border border-[#2B3442]">
@@ -141,19 +141,19 @@
                 <span class="text-xs font-semibold text-white">Telemetria Szimulátor:</span>
                 <span id="sim-status-label" class="text-xs font-mono text-[#8B949E]">LEÁLLÍTVA</span>
                 <div class="flex items-center gap-1.5 ml-1">
-                    <button type="button" id="btn-sim-start" onclick="startBackendSimulator()" class="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-black text-xs font-bold transition">
+                    <button type="button" id="btn-sim-start" onclick="startBackendSimulator()" class="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] disabled:opacity-50 disabled:cursor-not-allowed text-black text-xs font-bold transition">
                         ▶ Start
                     </button>
-                    <button type="button" id="btn-sim-stop" onclick="stopBackendSimulator()" class="px-3 py-1.5 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold transition">
+                    <button type="button" id="btn-sim-stop" onclick="stopBackendSimulator()" class="px-3 py-1.5 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold transition">
                         ⏹ Stop
                     </button>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="triggerEmergencyStop()" class="px-3.5 py-1.5 rounded-lg bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/50 text-[#FCA5A5] text-xs font-bold transition">
+                <button type="button" id="btn-estop" onclick="triggerEmergencyStop()" class="px-3.5 py-1.5 rounded-lg bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/50 text-[#FCA5A5] text-xs font-bold transition">
                     🛑 E-STOP
                 </button>
-                <button type="button" id="btn-db-clear" onclick="clearBackendDatabase()" class="px-3.5 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs font-bold transition">
+                <button type="button" id="btn-db-clear" onclick="requestClearDatabase()" class="px-3.5 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-50 disabled:cursor-not-allowed text-black text-xs font-bold transition">
                     🗑 Adatbázis Törlése
                 </button>
             </div>
@@ -279,15 +279,18 @@
             </div>
 
             <!-- 3. GRAFIKON: Session / Adatbázis Futam Összesítő Diagram (Visszamenőleges adatokból) -->
-            <section class="bg-[#161B22] border border-[#2B3442] rounded-2xl p-5 space-y-4">
+            <section id="session-chart-section" class="bg-[#161B22] border border-[#2B3442] rounded-2xl p-5 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 class="text-sm font-bold text-white">3. Futam / Session Profil &amp; Teljesítmény Elemzés (Adatbázis alapján)</h2>
                         <p class="text-[11px] text-[#8B949E]">Visszamenőleges telemetria mintákból épített végleges futamdiagram (PWM terhelés, minimális akadálytávolság és feszültségesés)</p>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <span id="session-chart-meta" class="text-[11px] font-mono text-[#8B949E]">0 tárolt minta</span>
-                        <button type="button" onclick="loadHistoryAndEvents()" class="px-3 py-1.5 rounded-lg bg-[#1F2630] hover:bg-[#2B3442] border border-[#2B3442] text-xs font-semibold text-white transition">
+                        <select id="session-chart-source" onchange="onSessionChartSourceChange()" class="px-2.5 py-1.5 rounded-lg bg-[#1F2630] border border-[#2B3442] text-xs font-mono text-white focus:outline-none focus:border-[#00E5FF]">
+                            <option value="history">Legutóbbi Naplók (History)</option>
+                        </select>
+                        <button type="button" onclick="refreshAllDatabaseViews()" class="px-3 py-1.5 rounded-lg bg-[#1F2630] hover:bg-[#2B3442] border border-[#2B3442] text-xs font-semibold text-white transition">
                             🔄 Diagram Frissítése
                         </button>
                     </div>
@@ -332,7 +335,7 @@
                             <button type="button" onclick="loadHistoryAndEvents()" class="px-3 py-1.5 rounded-lg accent-bg text-xs font-bold transition">
                                 🔄 Frissítés
                             </button>
-                            <button type="button" onclick="clearBackendDatabase()" class="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs font-bold transition">
+                            <button type="button" id="btn-db-clear-history" onclick="requestClearDatabase()" class="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-50 disabled:cursor-not-allowed text-black text-xs font-bold transition">
                                 🗑 DB Törlése
                             </button>
                         </div>
@@ -347,17 +350,17 @@
                     </div>
 
                     <div>
-                        <input type="text" id="history-search-input" onkeyup="loadHistoryAndEvents()" placeholder="Keresés státusz, szabály vagy érték alapján..." class="w-full px-3 py-2 rounded-xl bg-[#0E1116] border border-[#2B3442] text-sm text-white focus:outline-none focus:border-[#00E5FF]">
+                        <input type="text" id="history-search-input" oninput="scheduleHistorySearch()" placeholder="Keresés státusz, szabály vagy érték alapján..." class="w-full px-3 py-2 rounded-xl bg-[#0E1116] border border-[#2B3442] text-sm text-white focus:outline-none focus:border-[#00E5FF]">
                     </div>
 
                     <div class="overflow-x-auto border border-[#2B3442] rounded-xl max-h-96">
                         <table class="w-full text-left font-mono text-xs" id="history-table">
-                            <thead class="bg-[#0E1116] text-[#8B949E] sticky top-0 z-10">
+                            <thead id="history-table-head" class="bg-[#0E1116] text-[#8B949E] sticky top-0 z-10">
                                 <tr>
                                     <th class="p-2.5">Időbélyeg</th>
                                     <th class="p-2.5">Státusz</th>
                                     <th class="p-2.5">PWM (L/R)</th>
-                                    <th class="p-2.5">Dist (L/R)</th>
+                                    <th class="p-2.5">Szenzor (cm)</th>
                                     <th class="p-2.5">VBat</th>
                                     <th class="p-2.5">Szabály</th>
                                 </tr>
@@ -389,7 +392,7 @@
                     <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
                         <div class="text-sm font-semibold text-white">Robot Megjelenített Neve</div>
                         <div class="flex gap-2">
-                            <input id="input-robot-name" type="text" value="Mini Sumo" class="px-3 py-2 rounded-xl bg-[#0E1116] border border-[#2B3442] text-sm text-white">
+                            <input id="input-robot-name" type="text" value="Mini Sumo" onkeydown="if(event.key==='Enter') saveRobotName()" class="px-3 py-2 rounded-xl bg-[#0E1116] border border-[#2B3442] text-sm text-white focus:outline-none focus:border-[#00E5FF]">
                             <button type="button" onclick="saveRobotName()" class="px-4 py-2 rounded-xl accent-bg text-xs font-bold">Mentés</button>
                         </div>
                     </div>
@@ -397,7 +400,7 @@
                 <section class="bg-[#161B22] border border-[#2B3442] rounded-2xl p-6 space-y-4">
                     <h2 class="text-sm font-bold accent-text uppercase tracking-wider">Backend Szerver URL</h2>
                     <div class="flex flex-col sm:flex-row gap-2.5">
-                        <input id="input-api-base-url" type="text" value="http://127.0.0.1:8000" class="flex-1 px-3 py-2 rounded-xl bg-[#0E1116] border border-[#2B3442] text-sm font-mono text-white">
+                        <input id="input-api-base-url" type="text" value="http://127.0.0.1:8000" onkeydown="if(event.key==='Enter') saveApiBaseUrl()" class="flex-1 px-3 py-2 rounded-xl bg-[#0E1116] border border-[#2B3442] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]">
                         <button type="button" onclick="saveApiBaseUrl()" class="px-4 py-2 rounded-xl accent-bg text-xs font-bold">URL Mentése</button>
                     </div>
                 </section>
@@ -406,15 +409,96 @@
 
     </main>
 
+    <!-- ADATBÁZIS TÖRLÉS MEGERŐSÍTŐ MODAL -->
+    <div id="confirm-clear-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeClearDatabaseModal()">
+        <div class="bg-[#161B22] border border-[#2B3442] rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center text-base">🗑</span>
+                <div>
+                    <h3 class="text-sm font-bold text-white">Adatbázis teljes törlése</h3>
+                    <p class="text-[11px] font-mono text-[#8B949E]">DELETE /api/database/clear</p>
+                </div>
+            </div>
+            <p class="text-xs text-[#C9D1D9] leading-relaxed">
+                Biztosan törölni szeretnéd az összes naplót (<span class="font-mono text-[#00E5FF]">telemetry_logs</span>), riasztást (<span class="font-mono text-[#FCA5A5]">safety_events</span>) és rögzített futamot (<span class="font-mono text-white">sessions</span>)? A <span class="font-mono text-[#10B981]">system_config</span> szabályok megmaradnak.
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closeClearDatabaseModal()" class="px-3.5 py-2 rounded-xl bg-[#1F2630] hover:bg-[#2B3442] border border-[#2B3442] text-xs font-semibold text-white transition">
+                    Mégse
+                </button>
+                <button type="button" id="btn-confirm-db-clear" onclick="clearBackendDatabase()" class="px-4 py-2 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-black text-xs font-bold transition">
+                    Igen, Törlés
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST ÉRTESÍTÉSEK -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
     <!-- ASZINKRON JAVASCRIPT LOGIKA -->
     <script>
-        let API_BASE_URL = window.location.protocol.startsWith('http')
-            ? window.location.origin
-            : 'http://127.0.0.1:8000';
+        const STORAGE_KEY_API = 'sumo_api_base_url';
+        const STORAGE_KEY_NAME = 'sumo_robot_name';
+
+        function resolveInitialApiBaseUrl() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY_API);
+                if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '');
+            } catch (_) {}
+            if (window.location.protocol.startsWith('http') && window.location.port === '8000') {
+                return window.location.origin.replace(/\/+$/, '');
+            }
+            return 'http://127.0.0.1:8000';
+        }
+
+        let API_BASE_URL = resolveInitialApiBaseUrl();
         let currentHistoryType = 'all';
+        let selectedChartSource = 'history';
         let lastFetchedHistoryItems = [];
+        let cachedAllHistory = [];
+        let cachedHotHistory = [];
+        let cachedSessions = [];
+        let isClearingDb = false;
+        let isLoadingHistory = false;
+        let searchDebounceTimer = null;
+        let dismissedAlertSignature = null;
+
         const POLL_INTERVAL_MS = 500;
-        let latestTelemetry = { mode: 'MANUAL', state: 'STOP', bat: 8.4, s1: 0, s2: 0, s3: 0, pwmA: 0, pwmB: 0 };
+        const HISTORY_AUTO_REFRESH_MS = 2000;
+        let latestTelemetry = { mode: 'MANUAL', state: 'STOP', bat: 8.4, bat_pct: 100, s1: 0, s2: 0, s3: 0, pwmA: 0, pwmB: 0, path: 'COLD', is_simulating: false };
+
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(message, variant = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const styles = {
+                success: 'bg-[#161B22] border-[#10B981]/70 text-[#6EE7B7]',
+                warning: 'bg-[#161B22] border-[#F59E0B]/70 text-[#FCD34D]',
+                error: 'bg-[#161B22] border-[#EF4444]/70 text-[#FCA5A5]',
+                info: 'bg-[#161B22] border-[#00E5FF]/60 text-[#E6EDF3]'
+            };
+            const icons = { success: '✓', warning: '⚠', error: '✕', info: 'ℹ' };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto border rounded-xl px-3.5 py-2.5 shadow-xl text-xs font-mono flex items-center gap-2 transition-opacity duration-300 ${styles[variant] || styles.info}`;
+            toast.innerHTML = `<span class="font-bold">${icons[variant] || icons.info}</span><span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
 
         // ==========================================
         // 3 EGYEDI CHART.JS GRAFIKON INICIALIZÁLÁSA
@@ -433,6 +517,36 @@
         const liveS1 = Array(maxLivePoints).fill(0);
         const liveS2 = Array(maxLivePoints).fill(0);
         const liveS3 = Array(maxLivePoints).fill(0);
+
+        function resetLiveCharts() {
+            for (let i = 0; i < maxLivePoints; i++) {
+                liveLabels[i] = '';
+                liveBatVolt[i] = 8.4;
+                liveBatPct[i] = 100;
+                livePwmA[i] = 0;
+                livePwmB[i] = 0;
+                liveS1[i] = 0;
+                liveS2[i] = 0;
+                liveS3[i] = 0;
+            }
+            if (batteryChart) {
+                batteryChart.data.labels = [...liveLabels];
+                batteryChart.update();
+            }
+            if (sensorPwmChart) {
+                sensorPwmChart.data.labels = [...liveLabels];
+                sensorPwmChart.update();
+            }
+            if (sessionSummaryChart) {
+                sessionSummaryChart.data.labels = [];
+                sessionSummaryChart.data.datasets[0].data = [];
+                sessionSummaryChart.data.datasets[1].data = [];
+                sessionSummaryChart.data.datasets[2].data = [];
+                sessionSummaryChart.update();
+            }
+            const metaEl = document.getElementById('session-chart-meta');
+            if (metaEl) metaEl.textContent = '0 tárolt minta';
+        }
 
         function initAllCharts() {
             Chart.defaults.color = '#8B949E';
@@ -529,7 +643,7 @@
                             yPwm: {
                                 type: 'linear',
                                 position: 'left',
-                                suggestedMin: -255,
+                                suggestedMin: 0,
                                 suggestedMax: 255,
                                 grid: { color: 'rgba(43, 52, 66, 0.45)' },
                                 title: { display: true, text: 'PWM', font: { size: 10 } },
@@ -627,7 +741,7 @@
         function updateLiveCharts(data) {
             const nowLabel = new Date().toLocaleTimeString('hu-HU', { hour12: false });
             const vBat = Number(data.bat ?? 0);
-            const pct = calculateBatteryPercentage(vBat);
+            const pct = typeof data.bat_pct === 'number' ? data.bat_pct : calculateBatteryPercentage(vBat);
 
             if (batteryChart) {
                 batteryChart.data.labels.shift();
@@ -649,7 +763,7 @@
             }
         }
 
-        function updateSessionSummaryChart(items) {
+        function updateSessionSummaryChartFromHistory(items) {
             if (!sessionSummaryChart) return;
             const metaEl = document.getElementById('session-chart-meta');
 
@@ -664,7 +778,7 @@
 
             const avgPwms = ordered.map(it => Math.round((Math.abs(it.pwm_l) + Math.abs(it.pwm_r)) / 2));
             const minDists = ordered.map(it => {
-                const vals = [it.dist_l, it.dist_r, it.dist_c].filter(v => typeof v === 'number' && v > 0);
+                const vals = [it.dist_l, it.dist_c, it.dist_r].filter(v => typeof v === 'number' && v > 0);
                 return vals.length ? Math.min(...vals) : 0;
             });
             const volts = ordered.map(it => Number(it.vbat || 0));
@@ -674,6 +788,86 @@
             sessionSummaryChart.data.datasets[1].data = minDists;
             sessionSummaryChart.data.datasets[2].data = volts;
             sessionSummaryChart.update();
+        }
+
+        async function loadSessionPointsIntoChart(sessionId) {
+            if (!sessionSummaryChart) return;
+            const metaEl = document.getElementById('session-chart-meta');
+            try {
+                const resp = await fetch(`${API_BASE_URL}/api/sessions/${encodeURIComponent(sessionId)}/points`);
+                if (!resp.ok) {
+                    if (resp.status === 404) {
+                        selectedChartSource = 'history';
+                        const sel = document.getElementById('session-chart-source');
+                        if (sel) sel.value = 'history';
+                        updateSessionSummaryChartFromHistory(cachedAllHistory);
+                    }
+                    return;
+                }
+                const payload = await resp.json();
+                const pts = Array.isArray(payload.points) ? payload.points : [];
+                const slice = pts.length > 60 ? pts.slice(-60) : pts;
+
+                if (metaEl) metaEl.textContent = `Session #${sessionId} · ${pts.length} pont`;
+
+                const labels = slice.map(p => `${(Number(p.rel_time_ms || 0) / 1000).toFixed(1)}s`);
+                const avgPwms = slice.map(p => Math.round((Math.abs(Number(p.pwm_l || 0)) + Math.abs(Number(p.pwm_r || 0))) / 2));
+                const minDists = slice.map(p => {
+                    const vals = [Number(p.dist_l || 0), Number(p.dist_r || 0)].filter(v => v > 0);
+                    return vals.length ? Math.min(...vals) : 0;
+                });
+                const volts = slice.map(p => Number(p.vbat || 0));
+
+                sessionSummaryChart.data.labels = labels;
+                sessionSummaryChart.data.datasets[0].data = avgPwms;
+                sessionSummaryChart.data.datasets[1].data = minDists;
+                sessionSummaryChart.data.datasets[2].data = volts;
+                sessionSummaryChart.update();
+            } catch (err) {
+                console.error('Session pontok lekérdezési hiba:', err);
+            }
+        }
+
+        function syncSessionChartSelector(sessions) {
+            const sel = document.getElementById('session-chart-source');
+            if (!sel) return;
+
+            const validIds = new Set(sessions.map(s => String(s.id)));
+            if (selectedChartSource !== 'history' && !validIds.has(String(selectedChartSource))) {
+                selectedChartSource = 'history';
+            }
+
+            const optionsHtml = [
+                '<option value="history">Legutóbbi Naplók (History)</option>',
+                ...sessions.map(s => {
+                    const label = `Session #${s.id} · ${escapeHtml(s.session_type)} (${s.point_count} pont)`;
+                    return `<option value="${s.id}">${label}</option>`;
+                })
+            ].join('');
+
+            sel.innerHTML = optionsHtml;
+            sel.value = String(selectedChartSource);
+        }
+
+        async function onSessionChartSourceChange() {
+            const sel = document.getElementById('session-chart-source');
+            if (!sel) return;
+            selectedChartSource = sel.value || 'history';
+            if (selectedChartSource === 'history') {
+                updateSessionSummaryChartFromHistory(cachedAllHistory);
+            } else {
+                await loadSessionPointsIntoChart(selectedChartSource);
+            }
+        }
+
+        async function inspectSessionOnChart(sessionId) {
+            selectedChartSource = String(sessionId);
+            const sel = document.getElementById('session-chart-source');
+            if (sel) sel.value = selectedChartSource;
+            switchTab('dashboard');
+            await loadSessionPointsIntoChart(sessionId);
+            const section = document.getElementById('session-chart-section');
+            if (section) section.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
 
         function calculateBatteryPercentage(v) {
@@ -691,8 +885,22 @@
             }
         }
 
+        function updateModeButtons(mode) {
+            const normalized = String(mode || 'MANUAL').toUpperCase();
+            const btnManual = document.getElementById('chip-manual');
+            const btnAuto = document.getElementById('chip-auto');
+            if (btnManual && btnAuto) {
+                btnManual.className = normalized === 'MANUAL'
+                    ? 'py-1 px-2 rounded-lg text-[11px] font-bold accent-bg transition'
+                    : 'py-1 px-2 rounded-lg text-[11px] font-semibold bg-[#1F2630] text-[#8B949E] hover:text-white border border-[#2B3442] transition';
+                btnAuto.className = normalized === 'AUTO'
+                    ? 'py-1 px-2 rounded-lg text-[11px] font-bold accent-bg transition'
+                    : 'py-1 px-2 rounded-lg text-[11px] font-semibold bg-[#1F2630] text-[#8B949E] hover:text-white border border-[#2B3442] transition';
+            }
+        }
+
         let isFetching = false;
-        function updateTelemetryDom(data) {
+        function updateTelemetryDom(data, latencyMs = null) {
             latestTelemetry = data;
 
             const connDot = document.getElementById('conn-dot');
@@ -705,12 +913,13 @@
                 vpnStatus.textContent = 'ONLINE';
                 vpnStatus.className = 'text-[11px] font-mono font-bold text-[#10B981]';
                 const vpnPing = document.getElementById('vpn-ping');
-                if (vpnPing) vpnPing.textContent = `${Math.floor(Math.random() * 15 + 18)}ms`;
+                if (vpnPing && latencyMs !== null) vpnPing.textContent = `${Math.max(1, Math.round(latencyMs))}ms`;
             }
 
             const vBat = Number(data.bat ?? 0);
-            const pct = calculateBatteryPercentage(vBat);
-            const isWarning = vBat <= 6.8;
+            const pct = typeof data.bat_pct === 'number' ? data.bat_pct : calculateBatteryPercentage(vBat);
+            const isCriticalBat = vBat <= 6.4;
+            const isWarningBat = !isCriticalBat && vBat <= 6.8;
 
             const valBat = document.getElementById('val-bat');
             if (valBat) valBat.textContent = vBat.toFixed(2);
@@ -726,18 +935,24 @@
             const topBatFill = document.getElementById('top-bat-fill');
             if (topBatFill) topBatFill.style.width = `${Math.max(5, pct)}%`;
 
-            const batColor = isWarning ? '#EF4444' : (pct < 35 ? '#F59E0B' : '#10B981');
+            const batColor = isCriticalBat ? '#EF4444' : (isWarningBat || pct < 35 ? '#F59E0B' : '#10B981');
             if (barBat) barBat.style.backgroundColor = batColor;
             if (topBatFill) topBatFill.style.backgroundColor = batColor;
             const topBatWarn = document.getElementById('top-bat-warn');
-            if (topBatWarn) topBatWarn.classList.toggle('hidden', !isWarning);
+            if (topBatWarn) topBatWarn.classList.toggle('hidden', !(isCriticalBat || isWarningBat));
 
             const batChip = document.getElementById('bat-status-chip');
             if (batChip) {
-                batChip.textContent = isWarning ? 'LOW BAT' : 'NOMINAL';
-                batChip.className = isWarning
-                    ? 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#EF4444]/15 text-[#EF4444]'
-                    : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#10B981]/15 text-[#10B981]';
+                if (isCriticalBat) {
+                    batChip.textContent = 'CRITICAL';
+                    batChip.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#EF4444]/15 text-[#EF4444]';
+                } else if (isWarningBat) {
+                    batChip.textContent = 'LOW BAT';
+                    batChip.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#F59E0B]/15 text-[#F59E0B]';
+                } else {
+                    batChip.textContent = 'NOMINAL';
+                    batChip.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#10B981]/15 text-[#10B981]';
+                }
             }
 
             const state = data.state || 'STOP';
@@ -746,33 +961,43 @@
             if (valState) valState.textContent = state;
             const valMode = document.getElementById('val-mode');
             if (valMode) valMode.textContent = mode;
+            updateModeButtons(mode);
+
             const valUpdated = document.getElementById('val-updated');
             if (valUpdated) valUpdated.textContent = new Date().toLocaleTimeString('hu-HU');
 
+            const pwmA = Number(data.pwmA ?? 0);
+            const pwmB = Number(data.pwmB ?? 0);
+            const isMotorActive = Math.abs(pwmA) > 0 || Math.abs(pwmB) > 0;
             const topMotorStatus = document.getElementById('top-motor-status');
             if (topMotorStatus) {
-                topMotorStatus.textContent = state === 'STOP' ? 'IDLE' : 'ACTIVE';
-                topMotorStatus.className = state === 'STOP'
-                    ? 'text-[11px] font-mono font-bold text-[#8B949E]'
-                    : 'text-[11px] font-mono font-bold text-[#F59E0B]';
+                topMotorStatus.textContent = isMotorActive ? 'ACTIVE' : 'IDLE';
+                topMotorStatus.className = isMotorActive
+                    ? 'text-[11px] font-mono font-bold text-[#F59E0B]'
+                    : 'text-[11px] font-mono font-bold text-[#8B949E]';
             }
 
-            const isHotPath = String(data.path || '').toUpperCase() === 'HOT' || Boolean(data.emergency_stop);
+            const isHotPath = String(data.path || '').toUpperCase() === 'HOT' && Boolean(data.last_alert || data.last_message);
+            const alertSig = isHotPath
+                ? `${data.last_alert || ''}|${data.last_message || ''}|${data.bat}|${data.s1}|${data.s2}`
+                : null;
+            if (!isHotPath) {
+                dismissedAlertSignature = null;
+            }
+            const showHotBanner = isHotPath && alertSig !== dismissedAlertSignature;
             const estopBanner = document.getElementById('estop-banner');
-            if (estopBanner) estopBanner.classList.toggle('hidden', !isHotPath);
-            if (isHotPath) {
+            if (estopBanner) estopBanner.classList.toggle('hidden', !showHotBanner);
+            if (showHotBanner) {
                 const titleEl = document.getElementById('estop-title-text');
                 const reasonEl = document.getElementById('estop-reason-text');
-                const alertCode = data.last_alert || data.rule_broken || 'HOT_PATH_ALERT';
-                const alertMsg = data.last_message || data.message || 'Kritikus telemetriai határérték-túllépés észlelve.';
+                const alertCode = data.last_alert || 'HOT_PATH_ALERT';
+                const alertMsg = data.last_message || 'Kritikus telemetriai határérték-túllépés észlelve.';
                 if (titleEl) titleEl.textContent = `HOT PATH KRITIKUS RIASZTÁS AKTÍV (${alertCode})`;
                 if (reasonEl) reasonEl.textContent = alertMsg;
             }
 
             if (typeof data.is_simulating === 'boolean') {
                 updateSimulatorUi(data.is_simulating);
-            } else if (typeof data.simulator_running === 'boolean') {
-                updateSimulatorUi(data.simulator_running);
             }
 
             const s1 = Number(data.s1 ?? 0);
@@ -789,8 +1014,6 @@
             updateDistanceSensorStatus('s2', s2);
             updateDistanceSensorStatus('s3', s3);
 
-            const pwmA = Number(data.pwmA ?? 0);
-            const pwmB = Number(data.pwmB ?? 0);
             const valPwmA = document.getElementById('val-pwmA');
             if (valPwmA) valPwmA.textContent = pwmA;
             const valPwmB = document.getElementById('val-pwmB');
@@ -800,16 +1023,20 @@
             if (barPwmA) barPwmA.style.width = `${Math.min(100, (Math.abs(pwmA) / 255) * 100)}%`;
             const barPwmB = document.getElementById('bar-pwmB');
             if (barPwmB) barPwmB.style.width = `${Math.min(100, (Math.abs(pwmB) / 255) * 100)}%`;
+
             updateLiveCharts(data);
         }
 
         function updateDistanceSensorStatus(idSuffix, distCm) {
             const status = document.getElementById(`status-${idSuffix}`);
             if (!status) return;
-            if (distCm >= 1 && distCm <= 15) {
+            if (distCm >= 1 && distCm <= 5) {
+                status.textContent = 'CRITICAL';
+                status.style.color = '#EF4444';
+            } else if (distCm > 5 && distCm <= 15) {
                 status.textContent = 'THREAT';
                 status.style.color = '#EF4444';
-            } else if (distCm >= 16 && distCm <= 35) {
+            } else if (distCm > 15 && distCm <= 35) {
                 status.textContent = 'TRACK';
                 status.style.color = '#F59E0B';
             } else {
@@ -819,18 +1046,27 @@
         }
 
         async function fetchTelemetry() {
-            if (isFetching) return;
+            if (isFetching || isClearingDb) return;
             isFetching = true;
+            const t0 = performance.now();
             try {
                 const response = await fetch(`${API_BASE_URL}/api/telemetry`);
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
-                updateTelemetryDom(data);
+                updateTelemetryDom(data, performance.now() - t0);
             } catch (err) {
                 const connDot = document.getElementById('conn-dot');
                 const connText = document.getElementById('conn-text');
                 if (connDot) connDot.className = 'w-2 h-2 rounded-full bg-[#EF4444] animate-pulse';
                 if (connText) connText.textContent = `Disconnected (${API_BASE_URL})`;
+
+                const vpnStatus = document.getElementById('vpn-status');
+                const vpnPing = document.getElementById('vpn-ping');
+                if (vpnStatus) {
+                    vpnStatus.textContent = 'OFFLINE';
+                    vpnStatus.className = 'text-[11px] font-mono font-bold text-[#EF4444]';
+                }
+                if (vpnPing) vpnPing.textContent = '--ms';
             } finally {
                 isFetching = false;
             }
@@ -844,101 +1080,177 @@
             simulatorRunning = Boolean(running);
             const dot = document.getElementById('sim-dot');
             const label = document.getElementById('sim-status-label');
-            if (!dot || !label) return;
+            const btnStart = document.getElementById('btn-sim-start');
+            const btnStop = document.getElementById('btn-sim-stop');
 
-            if (simulatorRunning) {
-                dot.className = 'w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse';
-                label.textContent = 'FUT (Élő adatgenerálás)';
-                label.className = 'text-xs font-mono text-[#10B981] font-bold';
-            } else {
-                dot.className = 'w-2.5 h-2.5 rounded-full bg-[#4B5563]';
-                label.textContent = 'LEÁLLÍTVA';
-                label.className = 'text-xs font-mono text-[#8B949E]';
+            if (dot && label) {
+                if (simulatorRunning) {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse';
+                    label.textContent = 'FUT (Élő adatgenerálás)';
+                    label.className = 'text-xs font-mono text-[#10B981] font-bold';
+                } else {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-[#4B5563]';
+                    label.textContent = 'LEÁLLÍTVA';
+                    label.className = 'text-xs font-mono text-[#8B949E]';
+                }
             }
+            if (btnStart) btnStart.disabled = simulatorRunning;
+            if (btnStop) btnStop.disabled = !simulatorRunning;
         }
 
         async function startBackendSimulator() {
             try {
                 const resp = await fetch(`${API_BASE_URL}/api/simulator/start`, { method: 'POST' });
-                if (resp.ok) {
-                    updateSimulatorUi(true);
-                    loadHistoryAndEvents();
-                }
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+
+                updateSimulatorUi(true);
+                showToast(data.message || 'Szimulátor elindítva.', 'success');
+                await fetchTelemetry();
+                await loadHistoryAndEvents();
             } catch (e) {
-                console.error("Szimulátor indítási hiba:", e);
+                console.error('Szimulátor indítási hiba:', e);
+                showToast(`Szimulátor indítási hiba: ${e.message}`, 'error');
             }
         }
 
         async function stopBackendSimulator() {
             try {
                 const resp = await fetch(`${API_BASE_URL}/api/simulator/stop`, { method: 'POST' });
-                if (resp.ok) {
-                    updateSimulatorUi(false);
-                    loadHistoryAndEvents();
-                }
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+
+                updateSimulatorUi(false);
+                showToast(data.message || 'Szimulátor leállítva.', 'info');
+                await fetchTelemetry();
+                await loadHistoryAndEvents();
             } catch (e) {
-                console.error("Szimulátor leállítási hiba:", e);
+                console.error('Szimulátor leállítási hiba:', e);
+                showToast(`Szimulátor leállítási hiba: ${e.message}`, 'error');
             }
         }
 
+        function requestClearDatabase() {
+            const modal = document.getElementById('confirm-clear-modal');
+            if (modal) modal.classList.remove('hidden');
+        }
+
+        function closeClearDatabaseModal() {
+            const modal = document.getElementById('confirm-clear-modal');
+            if (modal) modal.classList.add('hidden');
+        }
+
         async function clearBackendDatabase() {
-            if (!confirm("Biztosan törölni szeretnéd az adatbázist?")) return;
+            if (isClearingDb) return;
+            isClearingDb = true;
+            closeClearDatabaseModal();
+
+            const clearBtns = [
+                document.getElementById('btn-db-clear'),
+                document.getElementById('btn-db-clear-history')
+            ].filter(Boolean);
+            clearBtns.forEach(btn => { btn.disabled = true; });
+
             try {
                 const resp = await fetch(`${API_BASE_URL}/api/database/clear`, { method: 'DELETE' });
-                if (resp.ok) {
-                    alert("Adatbázis sikeresen törölve!");
-                    loadHistoryAndEvents();
-                }
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+
+                dismissedAlertSignature = null;
+                selectedChartSource = 'history';
+                cachedAllHistory = [];
+                cachedHotHistory = [];
+                cachedSessions = [];
+                lastFetchedHistoryItems = [];
+
+                const estopBanner = document.getElementById('estop-banner');
+                if (estopBanner) estopBanner.classList.add('hidden');
+
+                updateSimulatorUi(false);
+                resetLiveCharts();
+                showToast(data.message || 'Adatbázis sikeresen törölve!', 'warning');
+
+                isClearingDb = false;
+                await fetchTelemetry();
+                await loadHistoryAndEvents();
             } catch (e) {
-                console.error("DB törlési hiba:", e);
+                console.error('DB törlési hiba:', e);
+                showToast(`Adatbázis törlési hiba: ${e.message}`, 'error');
+            } finally {
+                isClearingDb = false;
+                clearBtns.forEach(btn => { btn.disabled = false; });
             }
         }
 
         async function triggerEmergencyStop() {
+            try {
+                if (simulatorRunning) {
+                    await fetch(`${API_BASE_URL}/api/simulator/stop`, { method: 'POST' });
+                    updateSimulatorUi(false);
+                }
+                const resp = await fetch(`${API_BASE_URL}/api/command`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command: 'S' })
+                });
+                const res = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(res.message || `HTTP ${resp.status}`);
+
+                if (res.robot_state) {
+                    updateTelemetryDom({ ...res.robot_state, is_simulating: false });
+                }
+                showToast('E-STOP végrehajtva: motorok leállítva (STOP, 0 PWM).', 'error');
+                await loadHistoryAndEvents();
+            } catch (e) {
+                console.error('E-STOP hiba:', e);
+                showToast(`E-STOP hiba: ${e.message}`, 'error');
+            }
+        }
+
+        async function resetEmergencyLatch() {
+            dismissedAlertSignature = `${latestTelemetry.last_alert || ''}|${latestTelemetry.last_message || ''}|${latestTelemetry.bat}|${latestTelemetry.s1}|${latestTelemetry.s2}`;
+            const estopBanner = document.getElementById('estop-banner');
+            if (estopBanner) estopBanner.classList.add('hidden');
+
             try {
                 const resp = await fetch(`${API_BASE_URL}/api/command`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ command: 'S' })
                 });
-                const res = await resp.json();
-                if (res.robot_state) updateTelemetryDom(res.robot_state);
-            } catch (_) {}
-        }
+                const res = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(res.message || `HTTP ${resp.status}`);
 
-        async function resetEmergencyLatch() {
-            try {
-                const resp = await fetch(`${API_BASE_URL}/api/emergency-reset`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ operator_note: 'Web Dashboard operátor által feloldva' })
-                });
-                const res = await resp.json();
-                if (res.robot_state) updateTelemetryDom(res.robot_state);
-                loadHistoryAndEvents();
-            } catch (_) {}
+                if (res.robot_state) {
+                    updateTelemetryDom({ ...res.robot_state, is_simulating: simulatorRunning });
+                }
+                showToast('Riasztás nyugtázva, robot STOP állapotba állítva.', 'success');
+                await loadHistoryAndEvents();
+            } catch (e) {
+                console.error('Vészállapot feloldási hiba:', e);
+                showToast(`Vészállapot feloldási hiba: ${e.message}`, 'error');
+            }
         }
 
         async function setRobotMode(mode) {
-            const btnManual = document.getElementById('chip-manual');
-            const btnAuto = document.getElementById('chip-auto');
-            if (btnManual && btnAuto) {
-                btnManual.className = mode === 'MANUAL'
-                    ? 'py-1 px-2 rounded-lg text-[11px] font-bold accent-bg transition'
-                    : 'py-1 px-2 rounded-lg text-[11px] font-semibold bg-[#1F2630] text-[#8B949E] hover:text-white border border-[#2B3442] transition';
-                btnAuto.className = mode === 'AUTO'
-                    ? 'py-1 px-2 rounded-lg text-[11px] font-bold accent-bg transition'
-                    : 'py-1 px-2 rounded-lg text-[11px] font-semibold bg-[#1F2630] text-[#8B949E] hover:text-white border border-[#2B3442] transition';
-            }
+            updateModeButtons(mode);
             try {
                 const resp = await fetch(`${API_BASE_URL}/api/command`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ mode })
                 });
-                const res = await resp.json();
-                if (res.robot_state) updateTelemetryDom(res.robot_state);
-            } catch (_) {}
+                const res = await resp.json().catch(() => ({}));
+                if (!resp.ok) throw new Error(res.message || `HTTP ${resp.status}`);
+
+                if (res.robot_state) {
+                    updateTelemetryDom({ ...res.robot_state, is_simulating: simulatorRunning });
+                }
+                showToast(`Üzemmód váltva: ${mode}`, 'info');
+            } catch (e) {
+                console.error('Üzemmód váltási hiba:', e);
+                showToast(`Üzemmód váltási hiba: ${e.message}`, 'error');
+            }
         }
 
         function switchTab(tabId) {
@@ -975,159 +1287,251 @@
             loadHistoryAndEvents();
         }
 
-        async function loadHistoryAndEvents() {
+        function scheduleHistorySearch() {
+            clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = setTimeout(() => {
+                renderHistoryTable();
+            }, 180);
+        }
+
+        function mapRawHistoryItem(r) {
+            const itemType = String(r.type || (r.rule_broken ? 'HOT' : 'COLD')).toUpperCase();
+            const d = r.data || r;
+            const pwmL = Number(d.pwm_l ?? d.pwmA ?? 0);
+            const pwmR = Number(d.pwm_r ?? d.pwmB ?? 0);
+            const distL = Number(d.dist_l ?? d.s1 ?? 0);
+            const distC = Number(d.dist_c ?? d.s2 ?? 0);
+            const hasS3 = d.s3 !== undefined && d.s3 !== null && Number(d.s3) > 0;
+            const distR = hasS3 ? Number(d.s3) : Number(d.dist_r ?? 0);
+            const vbat = Number(d.vbat ?? d.bat ?? 0);
+            const status = itemType === 'HOT'
+                ? 'CRITICAL'
+                : (vbat > 0 && vbat <= 6.8 ? 'WARNING' : 'NOMINAL');
+            const rules = String(r.rule_broken || '-');
+            const message = String(r.message || (itemType === 'HOT' ? 'Kritikus biztonsági esemény!' : 'OK'));
+            const state = String(d.state || r.state || 'STOP').toUpperCase();
+
+            return {
+                type: itemType,
+                timestamp: String(r.timestamp || '-'),
+                validation_status: status,
+                rule_broken: r.rule_broken || (itemType === 'HOT' ? 'CRITICAL_ALERT' : null),
+                triggered_rules: rules,
+                message,
+                state,
+                pwm_l: pwmL,
+                pwm_r: pwmR,
+                dist_l: distL,
+                dist_c: distC,
+                dist_r: distR,
+                has_s3: hasS3,
+                vbat
+            };
+        }
+
+        function renderHistoryTable() {
             const qInput = document.getElementById('history-search-input');
             const q = qInput ? qInput.value.trim() : '';
-            const backendType = currentHistoryType === 'critical' ? 'hot' : 'all';
-            const queryString = `type=${encodeURIComponent(backendType)}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
-
+            const qLower = q.toLowerCase();
             const queryLabel = document.getElementById('history-query-label');
-            if (queryLabel) {
-                queryLabel.textContent = `GET /api/history?type=${encodeURIComponent(currentHistoryType)}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+            const thead = document.getElementById('history-table-head');
+            const tbody = document.getElementById('history-table-body');
+            if (!tbody) return;
+
+            if (currentHistoryType === 'sessions') {
+                if (queryLabel) queryLabel.textContent = `GET /api/sessions${q ? ` (szűrés: "${q}")` : ''}`;
+                if (thead) {
+                    thead.innerHTML = `
+                        <tr>
+                            <th class="p-2.5">Létrehozva</th>
+                            <th class="p-2.5">Futam</th>
+                            <th class="p-2.5">Pontok</th>
+                            <th class="p-2.5">Időtartam</th>
+                            <th class="p-2.5">VBat (Start → Vég)</th>
+                            <th class="p-2.5">Megjegyzés</th>
+                        </tr>
+                    `;
+                }
+
+                let sessions = [...cachedSessions];
+                if (qLower) {
+                    sessions = sessions.filter(s =>
+                        String(s.id).includes(qLower) ||
+                        String(s.session_type || '').toLowerCase().includes(qLower) ||
+                        String(s.created_at || '').toLowerCase().includes(qLower) ||
+                        String(s.notes || '').toLowerCase().includes(qLower) ||
+                        `${s.start_vbat} ${s.end_vbat}`.toLowerCase().includes(qLower)
+                    );
+                }
+
+                if (sessions.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-[#8B949E]">Nincs tárolt futam az adatbázisban.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = sessions.map(s => {
+                    const tsShort = String(s.created_at || '').replace('T', ' ').slice(0, 19);
+                    const durationSec = (Number(s.duration_ms || 0) / 1000).toFixed(1);
+                    const typeClass = String(s.session_type).toUpperCase() === 'MATCH'
+                        ? 'bg-[#00E5FF]/15 text-[#00E5FF]'
+                        : 'bg-[#3B82F6]/15 text-[#60A5FA]';
+                    return `
+                        <tr class="hover:bg-[#1F2630]/80 cursor-pointer" onclick="inspectSessionOnChart(${Number(s.id)})" title="Kattints a futam grafikonjának betöltéséhez">
+                            <td class="p-2 text-[#8B949E]">${escapeHtml(tsShort)}</td>
+                            <td class="p-2"><span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${typeClass}">#${Number(s.id)} ${escapeHtml(s.session_type)}</span></td>
+                            <td class="p-2 text-white font-bold">${Number(s.point_count || 0)} db</td>
+                            <td class="p-2">${durationSec} s</td>
+                            <td class="p-2">${Number(s.start_vbat || 0).toFixed(2)}V → ${Number(s.end_vbat || 0).toFixed(2)}V</td>
+                            <td class="p-2 text-[11px] text-[#00E5FF]">${escapeHtml(s.notes || '-')}</td>
+                        </tr>
+                    `;
+                }).join('');
+                return;
             }
 
+            if (thead) {
+                thead.innerHTML = `
+                    <tr>
+                        <th class="p-2.5">Időbélyeg</th>
+                        <th class="p-2.5">Státusz</th>
+                        <th class="p-2.5">PWM (L/R)</th>
+                        <th class="p-2.5">Szenzor (cm)</th>
+                        <th class="p-2.5">VBat</th>
+                        <th class="p-2.5">Szabály</th>
+                    </tr>
+                `;
+            }
+
+            const backendEndpointLabel = currentHistoryType === 'critical'
+                ? 'GET /api/history?type=hot&limit=200'
+                : 'GET /api/history?type=all&limit=500';
+            const filterSuffix = {
+                all: '',
+                high_pwm: ' · szűrő: PWM ≥ 180',
+                critical: '',
+                low_bat: ' · szűrő: VBat ≤ 6.8V'
+            }[currentHistoryType] || '';
+            if (queryLabel) {
+                queryLabel.textContent = `${backendEndpointLabel}${filterSuffix}${q ? ` · q="${q}"` : ''}`;
+            }
+
+            let filtered = currentHistoryType === 'critical' ? [...cachedHotHistory] : [...cachedAllHistory];
+            if (currentHistoryType === 'high_pwm') {
+                filtered = filtered.filter(item => Math.max(Math.abs(item.pwm_l), Math.abs(item.pwm_r)) >= 180);
+            } else if (currentHistoryType === 'low_bat') {
+                filtered = filtered.filter(item =>
+                    (item.vbat > 0 && item.vbat <= 6.8) ||
+                    item.triggered_rules.toUpperCase().includes('BAT')
+                );
+            }
+
+            if (qLower) {
+                filtered = filtered.filter(item =>
+                    item.timestamp.toLowerCase().includes(qLower) ||
+                    item.type.toLowerCase().includes(qLower) ||
+                    item.validation_status.toLowerCase().includes(qLower) ||
+                    item.triggered_rules.toLowerCase().includes(qLower) ||
+                    item.message.toLowerCase().includes(qLower) ||
+                    item.state.toLowerCase().includes(qLower) ||
+                    `${item.pwm_l} / ${item.pwm_r}`.toLowerCase().includes(qLower) ||
+                    `${item.dist_l} / ${item.dist_c} / ${item.dist_r}`.toLowerCase().includes(qLower) ||
+                    item.vbat.toFixed(2).includes(qLower)
+                );
+            }
+
+            lastFetchedHistoryItems = filtered;
+
+            if (lastFetchedHistoryItems.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-[#8B949E]">Nincs a szűrőnek megfelelő rekord.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = lastFetchedHistoryItems.map(r => {
+                const sevClass = r.validation_status === 'CRITICAL'
+                    ? 'bg-[#EF4444]/15 text-[#FCA5A5]'
+                    : (r.validation_status === 'WARNING' ? 'bg-[#F59E0B]/15 text-[#FCD34D]' : 'bg-[#10B981]/15 text-[#6EE7B7]');
+                const tsShort = String(r.timestamp || '').replace('T', ' ').slice(0, 19);
+                const sensorText = r.has_s3
+                    ? `${r.dist_l} / ${r.dist_c} / ${r.dist_r}`
+                    : `${r.dist_l} / ${r.dist_c}`;
+
+                return `
+                    <tr class="hover:bg-[#1F2630]/60">
+                        <td class="p-2 text-[#8B949E]">${escapeHtml(tsShort)}</td>
+                        <td class="p-2"><span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${sevClass}">${escapeHtml(r.validation_status)}</span></td>
+                        <td class="p-2 text-white font-bold">${r.pwm_l} / ${r.pwm_r}</td>
+                        <td class="p-2">${escapeHtml(sensorText)} cm</td>
+                        <td class="p-2">${Number(r.vbat).toFixed(2)}V</td>
+                        <td class="p-2 text-[11px] text-[#00E5FF]">${escapeHtml(r.triggered_rules)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function loadHistoryAndEvents() {
+            if (isLoadingHistory) return;
+            isLoadingHistory = true;
+
             try {
-                const histResp = await fetch(`${API_BASE_URL}/api/history?${queryString}`);
-                if (!histResp.ok) throw new Error(`HTTP ${histResp.status}`);
+                const [allResp, hotResp, sessResp] = await Promise.all([
+                    fetch(`${API_BASE_URL}/api/history?type=all&limit=500`),
+                    fetch(`${API_BASE_URL}/api/history?type=hot&limit=200`),
+                    fetch(`${API_BASE_URL}/api/sessions`)
+                ]);
 
-                const hist = await histResp.json();
-                const rawItems = Array.isArray(hist.items) ? hist.items : [];
+                if (!allResp.ok) throw new Error(`History HTTP ${allResp.status}`);
+                if (!hotResp.ok) throw new Error(`Hot History HTTP ${hotResp.status}`);
+                if (!sessResp.ok) throw new Error(`Sessions HTTP ${sessResp.status}`);
 
-                const allMapped = rawItems.map(r => {
-                    const itemType = String(r.type || (r.rule_broken ? 'HOT' : 'COLD')).toUpperCase();
-                    const d = r.data || r;
-                    const pwmL = Number(d.pwm_l ?? d.pwmA ?? 0);
-                    const pwmR = Number(d.pwm_r ?? d.pwmB ?? 0);
-                    const distL = Number(d.dist_l ?? d.s1 ?? 0);
-                    const distC = Number(d.dist_c ?? d.s2 ?? 0);
-                    const distR = Number(d.dist_r ?? d.s3 ?? d.s2 ?? 0);
-                    const vbat = Number(d.vbat ?? d.bat ?? 0);
-                    const status = String(r.validation_status || (itemType === 'HOT' ? 'CRITICAL' : 'NOMINAL')).toUpperCase();
-                    const rules = String(r.triggered_rules || r.rule_broken || '-');
-                    const message = String(r.message || (itemType === 'HOT' ? 'Kritikus biztonsági esemény!' : 'OK'));
-                    const mode = String(d.mode || r.mode || '').toUpperCase();
-                    const state = String(d.state || r.state || 'STOP').toUpperCase();
+                const [allJson, hotJson, sessJson] = await Promise.all([
+                    allResp.json(),
+                    hotResp.json(),
+                    sessResp.json()
+                ]);
 
-                    return {
-                        type: itemType,
-                        timestamp: String(r.timestamp || '-'),
-                        validation_status: status,
-                        rule_broken: r.rule_broken || (itemType === 'HOT' ? 'CRITICAL_ALERT' : null),
-                        triggered_rules: rules,
-                        message,
-                        mode,
-                        state,
-                        pwm_l: pwmL,
-                        pwm_r: pwmR,
-                        dist_l: distL,
-                        dist_c: distC,
-                        dist_r: distR,
-                        vbat
-                    };
-                });
+                cachedAllHistory = (Array.isArray(allJson.items) ? allJson.items : []).map(mapRawHistoryItem);
+                cachedHotHistory = (Array.isArray(hotJson.items) ? hotJson.items : []).map(mapRawHistoryItem);
+                cachedSessions = Array.isArray(sessJson) ? sessJson : [];
 
-                // 3. Diagram frissítése a teljes adatbázis mintákból
-                updateSessionSummaryChart(allMapped);
+                syncSessionChartSelector(cachedSessions);
 
-                // KPI kártyák frissítése
+                // 3. Diagram frissítése (History vagy kiválasztott Session pontok alapján)
+                if (selectedChartSource === 'history') {
+                    updateSessionSummaryChartFromHistory(cachedAllHistory);
+                } else {
+                    await loadSessionPointsIntoChart(selectedChartSource);
+                }
+
+                // KPI kártyák frissítése a teljes lekérdezett adathalmazból
                 const totalEl = document.getElementById('kpi-total-logs');
                 const coldEl = document.getElementById('kpi-sessions');
                 const hotEl = document.getElementById('kpi-estops');
                 const peakEl = document.getElementById('kpi-peak-pwm');
-                if (totalEl) totalEl.textContent = allMapped.length;
-                if (coldEl) coldEl.textContent = allMapped.filter(i => i.type !== 'HOT' && i.validation_status !== 'CRITICAL').length;
-                if (hotEl) hotEl.textContent = allMapped.filter(i => i.type === 'HOT' || i.validation_status === 'CRITICAL').length;
+                const coldCount = cachedAllHistory.filter(i => i.type === 'COLD').length;
+                const hotCount = Math.max(cachedHotHistory.length, cachedAllHistory.filter(i => i.type === 'HOT').length);
+                if (totalEl) totalEl.textContent = coldCount + hotCount;
+                if (coldEl) coldEl.textContent = coldCount;
+                if (hotEl) hotEl.textContent = hotCount;
                 if (peakEl) {
-                    const peak = allMapped.reduce((max, i) => Math.max(max, Math.abs(i.pwm_l), Math.abs(i.pwm_r)), 0);
+                    const peak = cachedAllHistory.reduce((max, i) => Math.max(max, Math.abs(i.pwm_l), Math.abs(i.pwm_r)), 0);
                     peakEl.textContent = peak;
                 }
 
-                // Preset szűrés kliensoldalon
-                let filtered = [...allMapped];
-                if (currentHistoryType === 'high_pwm') {
-                    filtered = filtered.filter(item =>
-                        Math.max(Math.abs(item.pwm_l), Math.abs(item.pwm_r)) >= 180 ||
-                        item.triggered_rules.toUpperCase().includes('PWM') ||
-                        item.message.toUpperCase().includes('PWM')
-                    );
-                } else if (currentHistoryType === 'critical') {
-                    filtered = filtered.filter(item =>
-                        item.type === 'HOT' ||
-                        item.validation_status === 'CRITICAL' ||
-                        item.state === 'ESTOP' ||
-                        item.triggered_rules.toUpperCase().includes('COLLISION') ||
-                        item.triggered_rules.toUpperCase().includes('CRITICAL')
-                    );
-                } else if (currentHistoryType === 'low_bat') {
-                    filtered = filtered.filter(item =>
-                        (item.vbat > 0 && item.vbat <= 6.8) ||
-                        item.triggered_rules.toUpperCase().includes('BAT') ||
-                        item.message.toUpperCase().includes('AKKU') ||
-                        item.message.toUpperCase().includes('BAT')
-                    );
-                } else if (currentHistoryType === 'sessions') {
-                    filtered = filtered.filter(item =>
-                        item.mode === 'AUTO' ||
-                        item.mode === 'AUTONOMOUS' ||
-                        item.message.toUpperCase().includes('FUTAM') ||
-                        item.message.toUpperCase().includes('SESSION')
-                    );
-                }
+                renderHistoryTable();
 
-                if (q) {
-                    const qLower = q.toLowerCase();
-                    filtered = filtered.filter(item =>
-                        item.timestamp.toLowerCase().includes(qLower) ||
-                        item.type.toLowerCase().includes(qLower) ||
-                        item.validation_status.toLowerCase().includes(qLower) ||
-                        item.triggered_rules.toLowerCase().includes(qLower) ||
-                        item.message.toLowerCase().includes(qLower) ||
-                        `${item.pwm_l} / ${item.pwm_r}`.toLowerCase().includes(qLower) ||
-                        `${item.dist_l} / ${item.dist_r}`.toLowerCase().includes(qLower) ||
-                        item.vbat.toFixed(2).includes(qLower)
-                    );
-                }
-
-                lastFetchedHistoryItems = filtered;
-
-                const tbody = document.getElementById('history-table-body');
-                if (tbody) {
-                    if (lastFetchedHistoryItems.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-[#8B949E]">Nincs a szűrőnek megfelelő rekord.</td></tr>';
-                    } else {
-                        tbody.innerHTML = lastFetchedHistoryItems.map(r => {
-                            const sevClass = r.validation_status === 'CRITICAL'
-                                ? 'bg-[#EF4444]/15 text-[#FCA5A5]'
-                                : (r.validation_status === 'WARNING' ? 'bg-[#F59E0B]/15 text-[#FCD34D]' : 'bg-[#10B981]/15 text-[#6EE7B7]');
-                            const tsShort = String(r.timestamp || '').replace('T', ' ').slice(0, 19);
-
-                            return `
-                                <tr class="hover:bg-[#1F2630]/60">
-                                    <td class="p-2 text-[#8B949E]">${tsShort}</td>
-                                    <td class="p-2"><span class="px-1.5 py-0.5 rounded font-bold text-[10px] ${sevClass}">${r.validation_status}</span></td>
-                                    <td class="p-2 text-white font-bold">${r.pwm_l} / ${r.pwm_r}</td>
-                                    <td class="p-2">${r.dist_l} / ${r.dist_r} cm</td>
-                                    <td class="p-2">${Number(r.vbat).toFixed(2)}V</td>
-                                    <td class="p-2 text-[11px] text-[#00E5FF]">${r.triggered_rules}</td>
-                                </tr>
-                            `;
-                        }).join('');
-                    }
-                }
-
+                // Jobb oldali Rule Engine Biztonsági Napló (mindig a valós Hot Path rekordokból)
                 const feed = document.getElementById('events-feed');
-                const hotItems = allMapped.filter(i => i.type === 'HOT' || i.validation_status === 'CRITICAL');
                 if (feed) {
-                    if (hotItems.length === 0) {
+                    if (cachedHotHistory.length === 0) {
                         feed.innerHTML = '<div class="text-xs text-[#8B949E] font-mono">Még nem történt kritikus biztonsági esemény (Hot Path).</div>';
                     } else {
-                        feed.innerHTML = hotItems.map(ev => `
+                        feed.innerHTML = cachedHotHistory.map(ev => `
                             <div class="bg-[#0E1116] border-l-4 border-[#EF4444] rounded-r-xl p-3 space-y-1">
                                 <div class="flex items-center justify-between text-[11px] font-mono">
-                                    <span class="font-bold text-[#FCA5A5]">HOT PATH · ${ev.rule_broken}</span>
-                                    <span class="text-[#8B949E]">${ev.timestamp}</span>
+                                    <span class="font-bold text-[#FCA5A5]">HOT PATH · ${escapeHtml(ev.rule_broken)}</span>
+                                    <span class="text-[#8B949E]">${escapeHtml(ev.timestamp)}</span>
                                 </div>
-                                <div class="text-xs text-white font-semibold">${ev.message}</div>
+                                <div class="text-xs text-white font-semibold">${escapeHtml(ev.message)}</div>
                             </div>
                         `).join('');
                     }
@@ -1135,33 +1539,79 @@
             } catch (err) {
                 const tbody = document.getElementById('history-table-body');
                 if (tbody) {
-                    tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-[#FCA5A5]">Hiba az előzmények lekérésekor: ${err.message}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-[#FCA5A5]">Hiba az előzmények lekérésekor: ${escapeHtml(err.message)}</td></tr>`;
                 }
+            } finally {
+                isLoadingHistory = false;
             }
         }
 
-        function saveRobotName() {
-            const name = document.getElementById('input-robot-name').value.trim() || 'Mini Sumo';
-            document.getElementById('top-robot-name').textContent = name;
+        async function refreshAllDatabaseViews() {
+            await loadHistoryAndEvents();
+            showToast('Adatbázis nézetek és grafikon frissítve.', 'info');
         }
 
-        function saveApiBaseUrl() {
-            const raw = document.getElementById('input-api-base-url').value.trim().replace(/\/+$/, '');
-            if (!raw) return;
-            API_BASE_URL = raw;
-            document.getElementById('top-api-badge').textContent = raw.replace(/^https?:\/\//, '');
-            fetchTelemetry();
-            loadHistoryAndEvents();
+        function saveRobotName() {
+            const input = document.getElementById('input-robot-name');
+            const name = (input ? input.value.trim() : '') || 'Mini Sumo';
+            if (input) input.value = name;
+            document.getElementById('top-robot-name').textContent = name;
+            try { localStorage.setItem(STORAGE_KEY_NAME, name); } catch (_) {}
+            showToast(`Robot név elmentve: ${name}`, 'success');
         }
+
+        async function saveApiBaseUrl() {
+            const input = document.getElementById('input-api-base-url');
+            let raw = (input ? input.value.trim() : '').replace(/\/+$/, '');
+            if (!raw) return;
+            if (!/^https?:\/\//i.test(raw)) {
+                raw = `http://${raw}`;
+            }
+            if (input) input.value = raw;
+            API_BASE_URL = raw;
+            try { localStorage.setItem(STORAGE_KEY_API, raw); } catch (_) {}
+            document.getElementById('top-api-badge').textContent = raw.replace(/^https?:\/\//i, '');
+
+            try {
+                const resp = await fetch(`${API_BASE_URL}/api/health`);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                showToast(`Szerver elérhető: ${raw}`, 'success');
+            } catch (err) {
+                showToast(`URL mentve, de a szerver nem elérhető (${err.message})`, 'warning');
+            }
+            await fetchTelemetry();
+            await loadHistoryAndEvents();
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeClearDatabaseModal();
+        });
 
         // Inicializálás
-        document.getElementById('input-api-base-url').value = API_BASE_URL;
-        document.getElementById('top-api-badge').textContent = API_BASE_URL.replace(/^https?:\/\//, '');
+        (function initApp() {
+            try {
+                const savedName = localStorage.getItem(STORAGE_KEY_NAME);
+                if (savedName && savedName.trim()) {
+                    document.getElementById('top-robot-name').textContent = savedName.trim();
+                    document.getElementById('input-robot-name').value = savedName.trim();
+                }
+            } catch (_) {}
 
-        initAllCharts();
-        fetchTelemetry();
-        loadHistoryAndEvents();
-        setInterval(fetchTelemetry, POLL_INTERVAL_MS);
+            document.getElementById('input-api-base-url').value = API_BASE_URL;
+            document.getElementById('top-api-badge').textContent = API_BASE_URL.replace(/^https?:\/\//i, '');
+
+            updateSimulatorUi(false);
+            initAllCharts();
+            fetchTelemetry();
+            loadHistoryAndEvents();
+
+            setInterval(fetchTelemetry, POLL_INTERVAL_MS);
+            setInterval(() => {
+                if (simulatorRunning && !isClearingDb) {
+                    loadHistoryAndEvents();
+                }
+            }, HISTORY_AUTO_REFRESH_MS);
+        })();
     </script>
 </body>
 </html>
