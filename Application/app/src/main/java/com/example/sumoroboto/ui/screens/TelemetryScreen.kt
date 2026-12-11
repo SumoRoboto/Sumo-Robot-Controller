@@ -75,6 +75,9 @@ import com.example.sumoroboto.ui.HistoryFilterType
 import com.example.sumoroboto.ui.HistoryUiState
 import com.example.sumoroboto.ui.components.GraphMetric
 import com.example.sumoroboto.ui.components.TelemetryLineChart
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +86,7 @@ fun TelemetryScreen(
     telemetry: TelemetryData,
     sessionRecorderState: SessionRecorderState,
     historyUiState: HistoryUiState,
+    defaultSessionType: String = "MATCH",
     onStartCloudSession: (String) -> Unit,
     onStopAndUploadCloudSession: (String) -> Unit,
     onCancelCloudSession: () -> Unit,
@@ -96,7 +100,7 @@ fun TelemetryScreen(
     onClearDatabase: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedSessionType by remember { mutableStateOf("MATCH") }
+    var selectedSessionType by remember(defaultSessionType) { mutableStateOf(defaultSessionType) }
     var notesText by remember { mutableStateOf("") }
     var isSearchVisible by remember { mutableStateOf(false) }
 
@@ -107,6 +111,59 @@ fun TelemetryScreen(
         historyUiState.selectedSessionPoints
     } else {
         historyUiState.livePoints
+    }
+
+    val isSearching = historyUiState.searchQuery.isNotBlank()
+
+    val filteredSessions = remember(historyUiState.sessions, historyUiState.searchQuery) {
+        val q = historyUiState.searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            historyUiState.sessions
+        } else {
+            historyUiState.sessions.filter { session ->
+                val idLabel = "session #${session.id}"
+                idLabel.contains(q) ||
+                    session.id.toString().contains(q) ||
+                    session.sessionType.lowercase().contains(q) ||
+                    session.sessionType.replace("_", " ").lowercase().contains(q) ||
+                    session.notes.lowercase().contains(q) ||
+                    session.createdAt.lowercase().contains(q) ||
+                    "${session.startVbat}".contains(q) ||
+                    "${session.endVbat}".contains(q)
+            }
+        }
+    }
+
+    val visibleSessions = remember(filteredSessions, isSearching) {
+        if (isSearching) filteredSessions else filteredSessions.take(10)
+    }
+
+    val filteredLiveHistory = remember(
+        historyUiState.liveHistoryItems,
+        historyUiState.filterType,
+        historyUiState.searchQuery
+    ) {
+        val q = historyUiState.searchQuery.trim().lowercase()
+        historyUiState.liveHistoryItems.filter { item ->
+            val matchesFilter = when (historyUiState.filterType) {
+                HistoryFilterType.ALL -> true
+                HistoryFilterType.COLD -> item.type.equals("COLD", ignoreCase = true) && item.ruleBroken == null
+                HistoryFilterType.HOT -> item.type.equals("HOT", ignoreCase = true) || item.ruleBroken != null
+                HistoryFilterType.SESSIONS -> false
+            }
+            if (!matchesFilter) return@filter false
+            if (q.isEmpty()) return@filter true
+
+            (item.ruleBroken ?: "").lowercase().contains(q) ||
+                (item.message ?: "").lowercase().contains(q) ||
+                item.timestamp.lowercase().contains(q) ||
+                (item.data?.values?.any { it?.toString()?.lowercase()?.contains(q) == true } == true)
+        }
+    }
+
+    val visibleHistoryItems = remember(filteredLiveHistory, historyUiState.historyItems, isSearching) {
+        val combined = filteredLiveHistory + historyUiState.historyItems
+        if (isSearching) combined else combined.take(10)
     }
 
     LazyColumn(
@@ -337,7 +394,7 @@ fun TelemetryScreen(
                         value = historyUiState.searchQuery,
                         onValueChange = onSearchQueryChange,
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Keresés szabály, állapot vagy időpont alapján...", fontSize = 13.sp) },
+                        placeholder = { Text("Keresés szabály, megjegyzés, típus vagy időpont alapján...", fontSize = 13.sp) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Search,
@@ -369,10 +426,19 @@ fun TelemetryScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
 
+            val totalHistoryCount = filteredLiveHistory.size + historyUiState.historyItems.size
                     val countText = if (historyUiState.filterType == HistoryFilterType.SESSIONS) {
-                        "${historyUiState.sessions.size} munkamenet"
+                        if (!isSearching && filteredSessions.size > 10) {
+                            "Legutóbbi 10 / ${filteredSessions.size} munkamenet"
+                        } else {
+                            "${visibleSessions.size} munkamenet"
+                        }
                     } else {
-                        "${historyUiState.historyItems.size} bejegyzés"
+                        if (!isSearching && totalHistoryCount > 10) {
+                            "Legutóbbi 10 / $totalHistoryCount bejegyzés"
+                        } else {
+                            "${visibleHistoryItems.size} bejegyzés"
+                        }
                     }
                     Text(
                         text = countText,
@@ -385,12 +451,17 @@ fun TelemetryScreen(
 
         // 6. Adatbázis Eredmények Listája
         if (historyUiState.filterType == HistoryFilterType.SESSIONS) {
-            if (historyUiState.sessions.isEmpty()) {
+            if (visibleSessions.isEmpty()) {
                 item {
-                    EmptyListPlaceholder("Nincs mentett munkamenet. Nyomj Frissítést vagy indíts egy felvételt.")
+                    val emptyMsg = if (isSearching && historyUiState.sessions.isNotEmpty()) {
+                        "Nincs a keresésnek megfelelő munkamenet."
+                    } else {
+                        "Nincs mentett munkamenet. Nyomj Frissítést vagy indíts egy felvételt."
+                    }
+                    EmptyListPlaceholder(emptyMsg)
                 }
             } else {
-                items(historyUiState.sessions, key = { "session_${it.id}" }) { session ->
+                items(visibleSessions, key = { "session_${it.id}" }) { session ->
                     SessionCard(
                         session = session,
                         isSelected = historyUiState.selectedSessionId == session.id,
@@ -399,12 +470,17 @@ fun TelemetryScreen(
                 }
             }
         } else {
-            if (historyUiState.historyItems.isEmpty()) {
+            if (visibleHistoryItems.isEmpty()) {
                 item {
-                    EmptyListPlaceholder("Nincs megjeleníthető napló. Koppints a Frissítés ikonra a szerver lekérdezéséhez.")
+                    val emptyMsg = if (isSearching) {
+                        "Nincs a keresésnek megfelelő napló."
+                    } else {
+                        "Nincs megjeleníthető napló. Koppints a Frissítés ikonra a szerver lekérdezéséhez."
+                    }
+                    EmptyListPlaceholder(emptyMsg)
                 }
             } else {
-                items(historyUiState.historyItems) { item ->
+                items(visibleHistoryItems) { item ->
                     HistoryRecordCard(item = item)
                 }
             }
@@ -768,7 +844,7 @@ private fun SessionCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Idő: ${session.createdAt}",
+                    text = "Idő: ${formatTimestampFull(session.createdAt)}",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -857,17 +933,17 @@ private fun HistoryRecordCard(item: HistoryItemDto) {
 
                 val dataMap = item.data
                 if (dataMap != null) {
-                    val bat = dataMap["bat"]
-                    val s1 = dataMap["s1"] ?: dataMap["dist_l"]
-                    val s2 = dataMap["s2"] ?: dataMap["dist_r"]
-                    val pwmA = dataMap["pwmA"] ?: dataMap["pwm_l"]
-                    val pwmB = dataMap["pwmB"] ?: dataMap["pwm_r"]
+                    val batStr = (dataMap["bat"] as? Number)?.let { String.format(Locale.US, "%.2f", it.toDouble()) } ?: dataMap["bat"]?.toString()
+                    val s1Val = (dataMap["s1"] ?: dataMap["dist_l"]).let { (it as? Number)?.toInt() ?: it }
+                    val s2Val = (dataMap["s2"] ?: dataMap["dist_r"]).let { (it as? Number)?.toInt() ?: it }
+                    val pwmAVal = (dataMap["pwmA"] ?: dataMap["pwm_l"]).let { (it as? Number)?.toInt() ?: it }
+                    val pwmBVal = (dataMap["pwmB"] ?: dataMap["pwm_r"]).let { (it as? Number)?.toInt() ?: it }
                     val state = dataMap["state"]
 
                     val summary = buildString {
-                        if (bat != null) append("Bat: ${bat}V ")
-                        if (s1 != null && s2 != null) append("| S1: ${s1}cm S2: ${s2}cm ")
-                        if (pwmA != null && pwmB != null) append("| PWM: $pwmA/$pwmB ")
+                        if (batStr != null) append("Bat: ${batStr}V ")
+                        if (s1Val != null && s2Val != null) append("| S1: ${s1Val}cm S2: ${s2Val}cm ")
+                        if (pwmAVal != null && pwmBVal != null) append("| PWM: $pwmAVal/$pwmBVal ")
                         if (state != null) append("| $state")
                     }
                     if (summary.isNotBlank()) {
@@ -877,11 +953,38 @@ private fun HistoryRecordCard(item: HistoryItemDto) {
             }
 
             Text(
-                text = item.timestamp.takeLast(8),
+                text = formatTimestampTime(item.timestamp),
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+private val LOCAL_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
+private val LOCAL_FULL_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+private fun formatTimestampTime(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return try {
+        val instant = Instant.parse(trimmed)
+        instant.atZone(ZoneId.systemDefault()).format(LOCAL_TIME_FMT)
+    } catch (_: Exception) {
+        val cleaned = trimmed.replace("T", " ").removeSuffix("Z").trim()
+        val timePart = cleaned.substringAfter(' ', cleaned)
+        if (timePart.length >= 8) timePart.take(8) else timePart
+    }
+}
+
+private fun formatTimestampFull(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return try {
+        val instant = Instant.parse(trimmed)
+        instant.atZone(ZoneId.systemDefault()).format(LOCAL_FULL_FMT)
+    } catch (_: Exception) {
+        trimmed.replace("T", " ").removeSuffix("Z").trim()
     }
 }
 

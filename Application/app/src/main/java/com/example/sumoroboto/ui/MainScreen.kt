@@ -47,12 +47,14 @@ fun MainScreen(
     val showDeviceDialog by viewModel.showDeviceDialog.collectAsState()
     val bondedDevices by viewModel.bondedDevices.collectAsState()
     val sessionRecorderState by viewModel.sessionRecorderState.collectAsState()
-    val backendBaseUrl by viewModel.backendBaseUrl.collectAsState()
     val historyUiState by viewModel.historyUiState.collectAsState()
 
     val robotName by viewModel.robotName.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     val accentColor by viewModel.accentColor.collectAsState()
+    val defaultGraphMetric by viewModel.defaultGraphMetric.collectAsState()
+    val defaultSessionType by viewModel.defaultSessionType.collectAsState()
+    val serverHealth by viewModel.serverHealth.collectAsState()
     val showRobotNameDialog by viewModel.showRobotNameDialog.collectAsState()
 
     // Permissions Request Launcher
@@ -128,6 +130,7 @@ fun MainScreen(
                         telemetry = telemetry,
                         sessionRecorderState = sessionRecorderState,
                         historyUiState = historyUiState,
+                        defaultSessionType = defaultSessionType,
                         onStartCloudSession = { sessionType -> viewModel.startCloudSession(sessionType) },
                         onStopAndUploadCloudSession = { notes -> viewModel.stopAndUploadCloudSession(notes) },
                         onCancelCloudSession = { viewModel.cancelCloudSession() },
@@ -155,12 +158,19 @@ fun MainScreen(
                         currentAccentColor = accentColor,
                         robotName = robotName,
                         connectionState = connectionState,
-                        backendBaseUrl = backendBaseUrl,
+                        batteryState = batteryState,
+                        defaultGraphMetric = defaultGraphMetric,
+                        defaultSessionType = defaultSessionType,
+                        serverHealth = serverHealth,
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onAccentColorChange = { viewModel.setAccentColor(it) },
                         onEditRobotName = { viewModel.openRobotNameDialog() },
                         onDisconnectAndReturn = { viewModel.disconnectAndReturnToConnection() },
-                        onBackendBaseUrlChange = { viewModel.setBackendBaseUrl(it) }
+                        onRechargeBattery = { viewModel.rechargeVirtualBattery() },
+                        onDefaultMetricChange = { viewModel.setDefaultGraphMetric(it) },
+                        onDefaultSessionTypeChange = { viewModel.setDefaultSessionType(it) },
+                        onCheckServerHealth = { viewModel.checkServerHealth() },
+                        onResetSettings = { viewModel.resetAllSettingsToDefaults() }
                     )
                 }
             }

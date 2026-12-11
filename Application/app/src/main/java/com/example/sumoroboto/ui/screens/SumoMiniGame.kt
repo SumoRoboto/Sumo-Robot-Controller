@@ -462,7 +462,7 @@ fun SumoMiniGame(modifier: Modifier = Modifier) {
         }
 
         Text(
-            text = "Húzd az ujjad a pályán: fel = gáz, le = hátra, oldalra = kanyar",
+            text = "Húzd az ujjad a pályán",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -19,6 +19,13 @@ import retrofit2.http.Query
 interface SumoApiService {
 
     /**
+     * Checks whether the backend server is reachable and healthy.
+     * Maps to GET /api/health.
+     */
+    @GET("api/health")
+    suspend fun checkHealth(): Response<Map<String, Any>>
+
+    /**
      * Uploads an entire match or free-roam session with all recorded telemetry points.
      * Maps to backend endpoint POST /api/sessions.
      */
@@ -32,7 +39,8 @@ interface SumoApiService {
     @GET("api/history")
     suspend fun getHistory(
         @Query("type") type: String = "all",
-        @Query("q") query: String? = null
+        @Query("q") query: String? = null,
+        @Query("limit") limit: Int = 10
     ): Response<HistoryResponse>
 
     /**

@@ -45,6 +45,7 @@ data class HistoryUiState(
     val searchQuery: String = "",
     val filterType: HistoryFilterType = HistoryFilterType.ALL,
     val historyItems: List<HistoryItemDto> = emptyList(),
+    val liveHistoryItems: List<HistoryItemDto> = emptyList(),
     val sessions: List<SessionSummaryDto> = emptyList(),
     val selectedSessionPoints: List<TelemetryPointDto> = emptyList(),
     val livePoints: List<TelemetryPointDto> = emptyList(),
@@ -53,6 +54,13 @@ data class HistoryUiState(
     val isAppGenerating: Boolean = false,
     val statusMessage: String? = null,
     val isError: Boolean = false
+)
+
+data class ServerHealthState(
+    val isChecking: Boolean = false,
+    val isOnline: Boolean? = null,
+    val latencyMs: Long? = null,
+    val statusText: String = "Még nem ellenőrizve"
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -70,6 +78,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val themeMode: StateFlow<AppThemeMode> = settingsManager.themeMode
     val accentColor: StateFlow<AppAccentColor> = settingsManager.accentColor
     val robotName: StateFlow<String> = settingsManager.robotName
+    val defaultGraphMetric: StateFlow<GraphMetric> = settingsManager.defaultGraphMetric
+    val defaultSessionType: StateFlow<String> = settingsManager.defaultSessionType
+
+    private val _serverHealth = MutableStateFlow(ServerHealthState())
+    val serverHealth: StateFlow<ServerHealthState> = _serverHealth.asStateFlow()
 
     // First Connection Robot Naming Dialog
     private val _showRobotNameDialog = MutableStateFlow(false)
@@ -119,10 +132,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val backendBaseUrl: StateFlow<String> = NetworkClient.baseUrlFlow
 
     // History, Analytics & In-App Generator State
-    private val _historyUiState = MutableStateFlow(HistoryUiState())
+    private val _historyUiState = MutableStateFlow(
+        HistoryUiState(activeMetric = settingsManager.defaultGraphMetric.value)
+    )
     val historyUiState: StateFlow<HistoryUiState> = _historyUiState.asStateFlow()
 
     private val livePointBuffer = ArrayList<TelemetryPointDto>()
+    private val liveHistoryBuffer = ArrayList<HistoryItemDto>()
+    private var lastLiveHistoryTimeMs = 0L
     private var inAppGeneratorJob: Job? = null
     private val telemetryStartTimeMs = System.currentTimeMillis()
 
@@ -147,6 +164,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pwmL = _currentPwmL.value,
                     pwmR = _currentPwmR.value
                 )
+                if (sessionRecorder.state.value.isRecording) {
+                    appendLiveHistorySample(
+                        vbat = data.vBat,
+                        distL = data.distL,
+                        distR = data.distR,
+                        lineL = data.lineL,
+                        lineR = data.lineR,
+                        pwmL = _currentPwmL.value,
+                        pwmR = _currentPwmR.value,
+                        stateLabel = sessionRecorder.state.value.sessionType
+                    )
+                }
                 appendLivePoint(
                     TelemetryPointDto(
                         relTimeMs = System.currentTimeMillis() - telemetryStartTimeMs,
@@ -172,6 +201,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (!settingsManager.hasNamedRobot.value) {
                         _showRobotNameDialog.value = true
                     }
+                    fetchHistory(silent = true)
+                }
+            }
+        }
+
+        // Real-time background refresh of latest 10 history logs & sessions while on Telemetry tab
+        viewModelScope.launch {
+            while (isActive) {
+                delay(2500L)
+                if (
+                    _appFlowState.value == AppFlowState.MAIN &&
+                    _currentDestination.value == ScreenDestination.TELEMETRY &&
+                    !_historyUiState.value.isLoading
+                ) {
+                    fetchHistory(silent = true)
                 }
             }
         }
@@ -194,6 +238,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setRobotName(name: String) {
         settingsManager.setRobotName(name)
         _showRobotNameDialog.value = false
+    }
+
+    fun setDefaultGraphMetric(metric: GraphMetric) {
+        settingsManager.setDefaultGraphMetric(metric)
+        _historyUiState.value = _historyUiState.value.copy(activeMetric = metric)
+    }
+
+    fun setDefaultSessionType(sessionType: String) {
+        settingsManager.setDefaultSessionType(sessionType)
+    }
+
+    fun rechargeVirtualBattery() {
+        val fullVbat = BatteryState.FULL_VOLTAGE
+        val fullBattery = BatteryState.fromVoltage(fullVbat)
+        bluetoothManager.syncSimulatedBatteryVoltage(fullVbat)
+        _telemetry.value = _telemetry.value.copy(
+            vBat = fullVbat,
+            battery = fullBattery,
+            timestamp = System.currentTimeMillis()
+        )
+        _batteryState.value = fullBattery
+    }
+
+    fun checkServerHealth() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _serverHealth.value = ServerHealthState(
+                isChecking = true,
+                statusText = "Kapcsolat ellenőrzése..."
+            )
+            val start = System.currentTimeMillis()
+            try {
+                val res = NetworkClient.api.checkHealth()
+                val latency = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                if (res.isSuccessful) {
+                    _serverHealth.value = ServerHealthState(
+                        isChecking = false,
+                        isOnline = true,
+                        latencyMs = latency,
+                        statusText = "Elérhető (${latency} ms)"
+                    )
+                } else {
+                    _serverHealth.value = ServerHealthState(
+                        isChecking = false,
+                        isOnline = false,
+                        statusText = "Szerver hiba (HTTP ${res.code()})"
+                    )
+                }
+            } catch (_: Exception) {
+                _serverHealth.value = ServerHealthState(
+                    isChecking = false,
+                    isOnline = false,
+                    statusText = "Nem elérhető"
+                )
+            }
+        }
+    }
+
+    fun resetAllSettingsToDefaults() {
+        settingsManager.resetToDefaults()
+        _historyUiState.value = _historyUiState.value.copy(activeMetric = GraphMetric.BATTERY)
     }
 
     fun openRobotNameDialog() {
@@ -324,6 +428,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch {
                     delay(250)
                     fetchHistory()
+                    clearLiveHistoryBuffer()
                 }
             }
             onResult(success, msg)
@@ -332,6 +437,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelCloudSession() {
         sessionRecorder.cancelSession()
+        clearLiveHistoryBuffer()
     }
 
     fun setBackendBaseUrl(newUrl: String) {
@@ -339,6 +445,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Live Ring Buffer & In-App Generator ---
+
+    private fun clearLiveHistoryBuffer() {
+        synchronized(liveHistoryBuffer) {
+            liveHistoryBuffer.clear()
+            _historyUiState.value = _historyUiState.value.copy(liveHistoryItems = emptyList())
+        }
+    }
+
+    private fun appendLiveHistorySample(
+        vbat: Float,
+        distL: Int,
+        distR: Int,
+        lineL: Boolean,
+        lineR: Boolean,
+        pwmL: Int,
+        pwmR: Int,
+        stateLabel: String
+    ) {
+        val (type, ruleBroken, msg) = when {
+            vbat in 0.1f..6.79f -> Triple(
+                "HOT",
+                "CRITICAL_BATTERY",
+                String.format(java.util.Locale.US, "Élő: Kritikus akkumulátorfeszültség (%.2f V)!", vbat)
+            )
+            lineL || lineR -> Triple(
+                "HOT",
+                "LINE_EDGE_CROSSING",
+                "Élő: Dohyo szél érzékelve!"
+            )
+            distL in 1..15 || distR in 1..15 -> {
+                val minD = listOf(distL, distR).filter { it > 0 }.minOrNull() ?: 0
+                Triple(
+                    "HOT",
+                    "OBSTACLE_COLLISION",
+                    "Élő: Ütközésveszély! Túl közeli akadály (${minD}cm)."
+                )
+            }
+            else -> Triple("COLD", null, "OK")
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val minInterval = if (type == "HOT") 350L else 800L
+        if (nowMs - lastLiveHistoryTimeMs < minInterval) return
+        lastLiveHistoryTimeMs = nowMs
+
+        val ts = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date(nowMs))
+
+        val item = HistoryItemDto(
+            type = type,
+            timestamp = ts,
+            ruleBroken = ruleBroken,
+            message = msg,
+            data = mapOf(
+                "bat" to vbat,
+                "s1" to distL,
+                "s2" to distR,
+                "pwmA" to pwmL,
+                "pwmB" to pwmR,
+                "state" to stateLabel
+            )
+        )
+
+        synchronized(liveHistoryBuffer) {
+            liveHistoryBuffer.add(0, item)
+            if (liveHistoryBuffer.size > 20) {
+                liveHistoryBuffer.removeAt(liveHistoryBuffer.lastIndex)
+            }
+            _historyUiState.value = _historyUiState.value.copy(
+                liveHistoryItems = ArrayList(liveHistoryBuffer)
+            )
+        }
+    }
 
     private fun appendLivePoint(point: TelemetryPointDto) {
         synchronized(livePointBuffer) {
@@ -377,6 +556,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     viewModelScope.launch {
                         delay(250)
                         fetchHistory()
+                        clearLiveHistoryBuffer()
                         _historyUiState.value = _historyUiState.value.copy(
                             statusMessage = if (success) "Új munkamenet sikeresen mentve az adatbázisba!" else "Feltöltési hiba: $msg",
                             isError = !success
@@ -384,13 +564,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } else {
+                clearLiveHistoryBuffer()
                 _historyUiState.value = _historyUiState.value.copy(
                     statusMessage = "Generátor leállítva."
                 )
             }
         } else {
             if (sessionRecorder.state.value.isRecording) return
-            val initialVbat = 8.35f
+            val currentV = _telemetry.value.vBat
+            val initialVbat = if (currentV > 6.55f && currentV <= 8.4f) currentV else 8.35f
+            bluetoothManager.syncSimulatedBatteryVoltage(initialVbat)
             sessionRecorder.startSession(sessionType = sessionType, startVbat = initialVbat)
 
             _historyUiState.value = _historyUiState.value.copy(
@@ -463,6 +646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                     simOcv = (simOcv - drainPerTick).coerceIn(6.4f, 8.4f)
                     val terminalVbat = kotlin.math.round(simOcv * 100f) / 100f
+                    bluetoothManager.syncSimulatedBatteryVoltage(terminalVbat)
 
                     val simulatedTelemetry = TelemetryData(
                         distL = currentDistL,
@@ -489,6 +673,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pwmL = currentPwmL,
                         pwmR = currentPwmR
                     )
+                    appendLiveHistorySample(
+                        vbat = terminalVbat,
+                        distL = currentDistL,
+                        distR = currentDistR,
+                        lineL = currentLineL,
+                        lineR = currentLineR,
+                        pwmL = currentPwmL,
+                        pwmR = currentPwmR,
+                        stateLabel = sessionType
+                    )
 
                     val pt = TelemetryPointDto(
                         relTimeMs = System.currentTimeMillis() - simStart,
@@ -508,9 +702,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- History, Filter & Graph Queries ---
 
-    fun fetchHistory() {
+    fun fetchHistory(silent: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
-            _historyUiState.value = _historyUiState.value.copy(isLoading = true, statusMessage = null)
+            if (!silent) {
+                _historyUiState.value = _historyUiState.value.copy(isLoading = true, statusMessage = null)
+            }
             try {
                 val typeParam = when (_historyUiState.value.filterType) {
                     HistoryFilterType.ALL -> "all"
@@ -518,26 +714,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     HistoryFilterType.HOT -> "hot"
                     HistoryFilterType.SESSIONS -> "all"
                 }
-                val q = _historyUiState.value.searchQuery.ifBlank { null }
-                val historyRes = NetworkClient.api.getHistory(type = typeParam, query = q)
+                val q = _historyUiState.value.searchQuery.trim().ifBlank { null }
+                val limitParam = if (q == null) 10 else 500
+                val historyRes = NetworkClient.api.getHistory(type = typeParam, query = q, limit = limitParam)
                 val sessionsRes = NetworkClient.api.getSessions()
 
                 val items = if (historyRes.isSuccessful) historyRes.body()?.items ?: emptyList() else emptyList()
                 val sessions = if (sessionsRes.isSuccessful) sessionsRes.body() ?: emptyList() else emptyList()
 
-                _historyUiState.value = _historyUiState.value.copy(
-                    isLoading = false,
+                val cur = _historyUiState.value
+                val shouldUpdateStatus = !silent || cur.statusMessage == null || cur.isError || cur.statusMessage.startsWith("Szinkronizálva")
+                _historyUiState.value = cur.copy(
+                    isLoading = if (silent) cur.isLoading else false,
                     historyItems = items,
                     sessions = sessions,
-                    statusMessage = "Szinkronizálva (${items.size} napló, ${sessions.size} munkamenet).",
-                    isError = false
+                    statusMessage = if (shouldUpdateStatus) {
+                        "Szinkronizálva (${items.size} napló, ${sessions.size} munkamenet)."
+                    } else {
+                        cur.statusMessage
+                    },
+                    isError = if (shouldUpdateStatus) false else cur.isError
                 )
             } catch (e: Exception) {
-                _historyUiState.value = _historyUiState.value.copy(
-                    isLoading = false,
-                    statusMessage = "A szerver nem érhető el. Indítsd el a gépen a start_server.sh futtatásával!",
-                    isError = true
-                )
+                if (!silent) {
+                    _historyUiState.value = _historyUiState.value.copy(
+                        isLoading = false,
+                        statusMessage = "A szerver nem érhető el. Indítsd el a gépen a start_server.sh futtatásával!",
+                        isError = true
+                    )
+                }
             }
         }
     }
@@ -588,7 +793,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHistorySearchQuery(query: String) {
         _historyUiState.value = _historyUiState.value.copy(searchQuery = query)
-        fetchHistory()
+        if (_historyUiState.value.filterType != HistoryFilterType.SESSIONS || _historyUiState.value.sessions.isEmpty()) {
+            fetchHistory()
+        }
     }
 
     fun setGraphMetric(metric: GraphMetric) {
@@ -601,9 +808,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val res = NetworkClient.api.clearDatabase()
                 if (res.isSuccessful) {
+                    clearLiveHistoryBuffer()
                     _historyUiState.value = _historyUiState.value.copy(
                         isLoading = false,
                         historyItems = emptyList(),
+                        liveHistoryItems = emptyList(),
                         sessions = emptyList(),
                         selectedSessionId = null,
                         selectedSessionPoints = emptyList(),
