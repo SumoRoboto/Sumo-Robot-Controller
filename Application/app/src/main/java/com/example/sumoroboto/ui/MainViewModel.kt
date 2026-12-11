@@ -51,7 +51,6 @@ data class HistoryUiState(
     val selectedSessionId: Int? = null,
     val activeMetric: GraphMetric = GraphMetric.BATTERY,
     val isAppGenerating: Boolean = false,
-    val isServerSimulating: Boolean = false,
     val statusMessage: String? = null,
     val isError: Boolean = false
 )
@@ -313,13 +312,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         csvLogger.shareLatestCsv()
     }
 
-    // Cloud Session Recording (FastAPI Backend)
+    // Cloud Session Recording (Backend)
     fun startCloudSession(sessionType: String = "MATCH") {
+        if (_historyUiState.value.isAppGenerating) return
         sessionRecorder.startSession(sessionType = sessionType, startVbat = _telemetry.value.vBat)
     }
 
     fun stopAndUploadCloudSession(notes: String = "", onResult: (Boolean, String) -> Unit = { _, _ -> }) {
-        sessionRecorder.stopAndUploadSession(endVbat = _telemetry.value.vBat, notes = notes, onResult = onResult)
+        sessionRecorder.stopAndUploadSession(endVbat = _telemetry.value.vBat, notes = notes) { success, msg ->
+            if (success) {
+                viewModelScope.launch {
+                    delay(250)
+                    fetchHistory()
+                }
+            }
+            onResult(success, msg)
+        }
     }
 
     fun cancelCloudSession() {
@@ -350,7 +358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Automatically starts a new session on launch, and upon stopping, uploads
      * the entire session and its points to the backend / SQLite database.
      */
-    fun toggleInAppTelemetryGenerator() {
+    fun toggleInAppTelemetryGenerator(sessionType: String = "MATCH", notes: String = "") {
         if (inAppGeneratorJob != null) {
             inAppGeneratorJob?.cancel()
             inAppGeneratorJob = null
@@ -364,7 +372,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val endVbat = _telemetry.value.vBat
                 sessionRecorder.stopAndUploadSession(
                     endVbat = endVbat,
-                    notes = "Generált Futam"
+                    notes = notes.trim().ifEmpty { "Generált Futam" }
                 ) { success, msg ->
                     viewModelScope.launch {
                         delay(250)
@@ -381,8 +389,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         } else {
+            if (sessionRecorder.state.value.isRecording) return
             val initialVbat = 8.35f
-            sessionRecorder.startSession(sessionType = "MATCH", startVbat = initialVbat)
+            sessionRecorder.startSession(sessionType = sessionType, startVbat = initialVbat)
 
             _historyUiState.value = _historyUiState.value.copy(
                 isAppGenerating = true,
@@ -444,20 +453,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val isCombat = combatTicksLeft > 0 || currentDistL <= 25 || currentDistR <= 25 || (currentPwmL + currentPwmR) > 380 || currentLineL || currentLineR
                     val isHeavyCombat = (currentDistL <= 10 || currentDistR <= 10) && (currentPwmL + currentPwmR) > 420
 
-                    // Dynamic load-based battery discharge rate
+                    // Monotonic load-based battery discharge rate (never rebounds upward)
                     val drainPerTick = when {
-                        isHeavyCombat -> 0.0006f + random.nextFloat() * 0.0004f // Heavy fight drain (~0.003-0.005 V/s)
-                        isCombat -> 0.00035f + random.nextFloat() * 0.00025f   // Active maneuver (~0.0018-0.003 V/s)
-                        (currentPwmL == 0 && currentPwmR == 0) -> 0.000015f     // Idle/standby (~0.000075 V/s, steady %)
-                        else -> 0.00004f + random.nextFloat() * 0.00003f       // Gentle roam (~0.0002-0.00035 V/s)
+                        isHeavyCombat -> 0.0012f + random.nextFloat() * 0.0005f // Intense fight (~0.006-0.0085 V/s)
+                        isCombat -> 0.0007f + random.nextFloat() * 0.0003f      // Active combat (~0.0035-0.005 V/s)
+                        (currentPwmL == 0 && currentPwmR == 0) -> 0.00003f      // Idle/standby (~0.00015 V/s)
+                        else -> 0.00016f + random.nextFloat() * 0.00006f        // Gentle roam (~0.0008-0.0011 V/s)
                     }
 
                     simOcv = (simOcv - drainPerTick).coerceIn(6.4f, 8.4f)
-
-                    // Load sag (IR voltage drop under motor load)
-                    val motorLoad = ((currentPwmL + currentPwmR) / 510f).coerceIn(0f, 1f)
-                    val irDrop = if (isCombat) (motorLoad * 0.035f) else (motorLoad * 0.012f)
-                    val terminalVbat = kotlin.math.round((simOcv - irDrop) * 100f) / 100f
+                    val terminalVbat = kotlin.math.round(simOcv * 100f) / 100f
 
                     val simulatedTelemetry = TelemetryData(
                         distL = currentDistL,
@@ -588,33 +593,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGraphMetric(metric: GraphMetric) {
         _historyUiState.value = _historyUiState.value.copy(activeMetric = metric)
-    }
-
-    fun toggleServerSimulator() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val willStart = !_historyUiState.value.isServerSimulating
-            try {
-                if (willStart) {
-                    NetworkClient.api.startSimulator()
-                    _historyUiState.value = _historyUiState.value.copy(
-                        isServerSimulating = true,
-                        statusMessage = "Szerver szimulátor elindítva."
-                    )
-                } else {
-                    NetworkClient.api.stopSimulator()
-                    _historyUiState.value = _historyUiState.value.copy(
-                        isServerSimulating = false,
-                        statusMessage = "Szerver szimulátor leállítva."
-                    )
-                }
-                fetchHistory()
-            } catch (e: Exception) {
-                _historyUiState.value = _historyUiState.value.copy(
-                    statusMessage = "A szerver nem fut a gépen. Indítsd el a gépen a start_server.sh futtatásával!",
-                    isError = true
-                )
-            }
-        }
     }
 
     fun clearRemoteDatabase() {
