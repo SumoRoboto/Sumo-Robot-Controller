@@ -321,18 +321,15 @@ class BluetoothManager(
                 val motorLoad = (Math.abs(targetPwmL) + Math.abs(targetPwmR)) / 510f
                 val isHighLoad = motorLoad > 0.6f
 
-                // Realistic dynamic battery discharge rate based on motor load
+                // Monotonic battery discharge rate based on motor load (no upward rebound)
                 val drain = when {
-                    isHighLoad -> 0.00008f + Random.nextFloat() * 0.00003f // Active high-load drive (~0.002-0.0028 V/s)
-                    moving -> 0.00003f + Random.nextFloat() * 0.00002f     // Gentle drive (~0.00075-0.0012 V/s)
-                    else -> 0.000002f                                      // Idle/standby (~0.00005 V/s, steady %)
+                    isHighLoad -> 0.00018f + Random.nextFloat() * 0.00006f // High-load combat (~0.0045-0.006 V/s)
+                    moving -> 0.00006f + Random.nextFloat() * 0.00002f     // Gentle drive (~0.0015-0.002 V/s)
+                    else -> 0.000008f                                      // Idle/standby (~0.0002 V/s)
                 }
 
                 simOcv = (simOcv - drain).coerceAtLeast(6.2f)
-
-                // IR drop under motor load
-                val irDrop = if (moving) motorLoad * 0.03f else 0f
-                val cleanVbat = kotlin.math.round((simOcv - irDrop) * 100f) / 100f
+                val cleanVbat = kotlin.math.round(simOcv * 100f) / 100f
 
                 // Simulate sensor dynamics based on motor movement
                 if (moving) {

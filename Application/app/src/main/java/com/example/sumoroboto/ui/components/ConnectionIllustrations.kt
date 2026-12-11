@@ -14,7 +14,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,7 +139,9 @@ fun FloatingSumoLogoHero(
                 }
             }
 
-            Box(
+            Image(
+                painter = painterResource(id = R.drawable.ic_sumo_logo),
+                contentDescription = "Sumo Robot Logo",
                 modifier = Modifier
                     .offset(y = yOffsetDp)
                     .size(logoSize)
@@ -150,24 +151,9 @@ fun FloatingSumoLogoHero(
                         ambientColor = primaryColor.copy(alpha = 0.25f),
                         spotColor = Color.Black.copy(alpha = 0.35f)
                     )
-                    .clip(RoundedCornerShape(34.dp))
-                    .background(Color(0xFF2B3948))
-                    .border(
-                        width = 1.5.dp,
-                        color = primaryColor.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(34.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_sumo_logo),
-                    contentDescription = "Sumo Robot Logo",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scale(1.16f),
-                    contentScale = ContentScale.Crop
-                )
-            }
+                    .clip(RoundedCornerShape(34.dp)),
+                contentScale = ContentScale.Crop
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))

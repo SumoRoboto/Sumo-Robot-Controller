@@ -26,7 +26,6 @@ import com.example.sumoroboto.ui.components.RobotNameDialog
 import com.example.sumoroboto.ui.components.TopSumoAppBar
 import com.example.sumoroboto.ui.navigation.ScreenDestination
 import com.example.sumoroboto.ui.screens.DohyoScreen
-import com.example.sumoroboto.ui.screens.HistoryScreen
 import com.example.sumoroboto.ui.screens.SettingsScreen
 import com.example.sumoroboto.ui.screens.TelemetryScreen
 
@@ -47,7 +46,6 @@ fun MainScreen(
     val currentDestination by viewModel.currentDestination.collectAsState()
     val showDeviceDialog by viewModel.showDeviceDialog.collectAsState()
     val bondedDevices by viewModel.bondedDevices.collectAsState()
-    val loggingState by viewModel.loggingSession.collectAsState()
     val sessionRecorderState by viewModel.sessionRecorderState.collectAsState()
     val backendBaseUrl by viewModel.backendBaseUrl.collectAsState()
     val historyUiState by viewModel.historyUiState.collectAsState()
@@ -128,25 +126,19 @@ fun MainScreen(
                 ScreenDestination.TELEMETRY -> {
                     TelemetryScreen(
                         telemetry = telemetry,
-                        loggingState = loggingState,
                         sessionRecorderState = sessionRecorderState,
-                        onToggleLogging = { viewModel.toggleLogging() },
-                        onShareCsv = { viewModel.shareCsv() },
+                        historyUiState = historyUiState,
                         onStartCloudSession = { sessionType -> viewModel.startCloudSession(sessionType) },
                         onStopAndUploadCloudSession = { notes -> viewModel.stopAndUploadCloudSession(notes) },
-                        onCancelCloudSession = { viewModel.cancelCloudSession() }
-                    )
-                }
-                ScreenDestination.HISTORY -> {
-                    HistoryScreen(
-                        uiState = historyUiState,
+                        onCancelCloudSession = { viewModel.cancelCloudSession() },
+                        onToggleInAppGenerator = { sessionType, notes ->
+                            viewModel.toggleInAppTelemetryGenerator(sessionType, notes)
+                        },
                         onFilterChange = { viewModel.setHistoryFilter(it) },
                         onSearchQueryChange = { viewModel.setHistorySearchQuery(it) },
                         onMetricChange = { viewModel.setGraphMetric(it) },
                         onSelectSession = { viewModel.selectSessionForGraph(it) },
                         onClearSelectedSession = { viewModel.clearSelectedSession() },
-                        onToggleInAppGenerator = { viewModel.toggleInAppTelemetryGenerator() },
-                        onToggleServerSimulator = { viewModel.toggleServerSimulator() },
                         onRefresh = { viewModel.fetchHistory() },
                         onClearDatabase = { viewModel.clearRemoteDatabase() }
                     )
