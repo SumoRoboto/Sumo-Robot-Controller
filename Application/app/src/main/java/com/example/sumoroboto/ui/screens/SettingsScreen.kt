@@ -22,46 +22,45 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sumoroboto.data.bluetooth.BluetoothConnectionState
+import com.example.sumoroboto.data.model.BatteryState
 import com.example.sumoroboto.data.settings.AppAccentColor
 import com.example.sumoroboto.data.settings.AppThemeMode
+import com.example.sumoroboto.ui.ServerHealthState
+import com.example.sumoroboto.ui.components.GraphMetric
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -70,16 +69,22 @@ fun SettingsScreen(
     currentAccentColor: AppAccentColor,
     robotName: String,
     connectionState: BluetoothConnectionState,
-    backendBaseUrl: String = "http://192.168.1.150:8000/",
+    batteryState: BatteryState,
+    defaultGraphMetric: GraphMetric,
+    defaultSessionType: String,
+    serverHealth: ServerHealthState,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onAccentColorChange: (AppAccentColor) -> Unit,
     onEditRobotName: () -> Unit,
     onDisconnectAndReturn: () -> Unit,
-    onBackendBaseUrlChange: (String) -> Unit = {},
+    onRechargeBattery: () -> Unit,
+    onDefaultMetricChange: (GraphMetric) -> Unit,
+    onDefaultSessionTypeChange: (String) -> Unit,
+    onCheckServerHealth: () -> Unit,
+    onResetSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
-    var editingUrl by remember(backendBaseUrl) { mutableStateOf(backendBaseUrl) }
 
     Column(
         modifier = modifier
@@ -88,9 +93,9 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Section 1: Robot Profile
+        // 1. Robot Profil
         Text(
-            text = "Robot Profile",
+            text = "Robot Profil",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -137,9 +142,9 @@ fun SettingsScreen(
                         )
                         Text(
                             text = when (connectionState) {
-                                is BluetoothConnectionState.Connected -> "Linked to ${connectionState.deviceName}"
-                                is BluetoothConnectionState.Connecting -> "Connecting..."
-                                else -> "Disconnected"
+                                is BluetoothConnectionState.Connected -> "Csatlakoztatva: ${connectionState.deviceName}"
+                                is BluetoothConnectionState.Connecting -> "Kapcsolódás..."
+                                else -> "Nincs csatlakoztatva"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -150,22 +155,21 @@ fun SettingsScreen(
                 IconButton(onClick = onEditRobotName) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit Robot Name",
+                        contentDescription = "Robot nevének szerkesztése",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
         }
 
-        // Section 2: Appearance & Theme
+        // 2. Megjelenés és Téma
         Text(
-            text = "Theme & Appearance",
+            text = "Megjelenés és Téma",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
 
-        // Preset Theme Switch (Dark / Light / Auto)
         Card(
             modifier = Modifier.fillMaxWidth(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -180,7 +184,7 @@ fun SettingsScreen(
                     .padding(14.dp)
             ) {
                 Text(
-                    text = "Display Mode Preset",
+                    text = "Téma mód",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -194,14 +198,14 @@ fun SettingsScreen(
                     FilterChip(
                         selected = currentThemeMode == AppThemeMode.DARK,
                         onClick = { onThemeModeChange(AppThemeMode.DARK) },
-                        label = { Text("Dark") },
+                        label = { Text("Sötét") },
                         leadingIcon = { Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = currentThemeMode == AppThemeMode.LIGHT,
                         onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
-                        label = { Text("Light") },
+                        label = { Text("Világos") },
                         leadingIcon = { Icon(Icons.Default.LightMode, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.weight(1f)
                     )
@@ -216,7 +220,6 @@ fun SettingsScreen(
             }
         }
 
-        // Accent Color Option Box
         Card(
             modifier = Modifier.fillMaxWidth(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -245,20 +248,12 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Choose the vibrant accent used across interactive controls, joystick thumb, and graphs.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Color Swatches Grid
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AppAccentColor.values().forEach { accent ->
                         val isSelected = (currentAccentColor == accent)
@@ -272,9 +267,248 @@ fun SettingsScreen(
             }
         }
 
-        // Section 3: Bluetooth Connection & Session
+        // 3. Telemetria és Szimuláció
         Text(
-            text = "Bluetooth Hub",
+            text = "Telemetria és Szimuláció",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        // Virtuális akkumulátor feltöltése
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Virtuális akkumulátor",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = String.format(Locale.US, "%.2f V · %d%%", batteryState.voltage, batteryState.percentage),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (batteryState.isCritical) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Button(
+                    onClick = onRechargeBattery,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    enabled = batteryState.voltage < BatteryState.FULL_VOLTAGE - 0.01f
+                ) {
+                    Text(
+                        text = if (batteryState.voltage >= BatteryState.FULL_VOLTAGE - 0.01f) {
+                            "Akkumulátor teljesen feltöltve"
+                        } else {
+                            "Feltöltés 100%-ra"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Alapértelmezett Telemetry nézetek
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Alapértelmezett nézetek",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Alapértelmezett grafikon",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = defaultGraphMetric == GraphMetric.BATTERY,
+                            onClick = { onDefaultMetricChange(GraphMetric.BATTERY) },
+                            label = { Text("Akku", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = defaultGraphMetric == GraphMetric.DISTANCE,
+                            onClick = { onDefaultMetricChange(GraphMetric.DISTANCE) },
+                            label = { Text("Távolság", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = defaultGraphMetric == GraphMetric.PWM,
+                            onClick = { onDefaultMetricChange(GraphMetric.PWM) },
+                            label = { Text("PWM", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Alapértelmezett menetmód",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = defaultSessionType == "MATCH",
+                            onClick = { onDefaultSessionTypeChange("MATCH") },
+                            label = { Text("MATCH", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = defaultSessionType == "FREE_ROAM",
+                            onClick = { onDefaultSessionTypeChange("FREE_ROAM") },
+                            label = { Text("FREE ROAM", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Szerver kapcsolat ellenőrzése
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDone,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Szerver kapcsolat",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (serverHealth.isOnline) {
+                                        true -> Color(0xFF10B981)
+                                        false -> MaterialTheme.colorScheme.error
+                                        null -> MaterialTheme.colorScheme.outline
+                                    }
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = serverHealth.statusText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when (serverHealth.isOnline) {
+                                true -> Color(0xFF10B981)
+                                false -> MaterialTheme.colorScheme.error
+                                null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onCheckServerHealth,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    enabled = !serverHealth.isChecking
+                ) {
+                    if (serverHealth.isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ellenőrzés...")
+                    } else {
+                        Text("Kapcsolat tesztelése")
+                    }
+                }
+            }
+        }
+
+        // 4. Bluetooth Kapcsolat
+        Text(
+            text = "Bluetooth Kapcsolat",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -300,14 +534,14 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Current Status",
+                        text = "Jelenlegi állapot",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
                         text = when (connectionState) {
-                            is BluetoothConnectionState.Connected -> "Connected"
-                            is BluetoothConnectionState.Connecting -> "Connecting..."
-                            else -> "Disconnected"
+                            is BluetoothConnectionState.Connected -> "Csatlakoztatva"
+                            is BluetoothConnectionState.Connecting -> "Kapcsolódás..."
+                            else -> "Nincs csatlakoztatva"
                         },
                         fontWeight = FontWeight.Bold,
                         color = if (connectionState is BluetoothConnectionState.Connected) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error
@@ -317,7 +551,7 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = onDisconnectAndReturn,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(imageVector = Icons.Default.BluetoothConnected, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -326,122 +560,24 @@ fun SettingsScreen(
             }
         }
 
-        // Section 4: Telemetry Backend Server Configuration
-        Text(
-            text = "Adatbázis Szerver",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        Card(
+        // 5. Alaphelyzetbe állítás
+        OutlinedButton(
+            onClick = onResetSettings,
             modifier = Modifier.fillMaxWidth(),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Cloud,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Telemetria Szerver URL",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-
-                Text(
-                    text = "Konfiguráld a helyi szerver elérhetőségét a munkamenetek mentéséhez:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = editingUrl,
-                    onValueChange = { editingUrl = it },
-                    label = { Text("Base URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp)
-                )
-
-                // Preset chips
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = editingUrl.contains("192.168.1.150"),
-                        onClick = { editingUrl = "http://192.168.1.150:8000/" },
-                        label = { Text("Wi-Fi IP", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = editingUrl.contains("10.0.2.2"),
-                        onClick = { editingUrl = "http://10.0.2.2:8000/" },
-                        label = { Text("Emulátor", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = editingUrl.contains("127.0.0.1"),
-                        onClick = { editingUrl = "http://127.0.0.1:8000/" },
-                        label = { Text("Localhost", fontSize = 11.sp) }
-                    )
-                }
-
-                Button(
-                    onClick = { onBackendBaseUrlChange(editingUrl) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    enabled = editingUrl.isNotBlank()
-                ) {
-                    Text("Alkalmazás")
-                }
-            }
-        }
-
-        // Section 5: Specifications & Protocol Info
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Mini Sumo Rendszer",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "• Hardver UART: 115200 bps\n• Kimeneti mintavételezés: 40 Hz\n• Biztonsági Watchdog: 200 ms timeout motorleállítás\n• Akkumulátor: 8.4V max, 6.8V kritikus lekapcsolás",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Icon(
+                imageVector = Icons.Default.RestartAlt,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Beállítások visszaállítása alapértelmezettre",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -454,26 +590,24 @@ fun ColorSwatchItem(
     isSelected: Boolean,
     onSelect: () -> Unit
 ) {
-    Row(
+    val iconTint = if (accent.primaryColor.luminance() > 0.55f) Color.Black else Color.White
+
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                else MaterialTheme.colorScheme.surface
-            )
+            .size(40.dp)
+            .clip(CircleShape)
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) accent.primaryColor else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(10.dp)
+                color = if (isSelected) accent.primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                shape = CircleShape
             )
             .clickable { onSelect() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .fillMaxSize()
                 .clip(CircleShape)
                 .background(accent.primaryColor),
             contentAlignment = Alignment.Center
@@ -482,17 +616,10 @@ fun ColorSwatchItem(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = if (accent == AppAccentColor.AMBER || accent == AppAccentColor.CYAN) Color.Black else Color.White,
-                    modifier = Modifier.size(14.dp)
+                    tint = iconTint,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
-
-        Text(
-            text = accent.displayName,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }

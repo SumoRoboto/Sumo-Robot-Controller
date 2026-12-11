@@ -9,16 +9,14 @@ enum class AppThemeMode(val displayName: String) {
 }
 
 enum class AppAccentColor(
-    val displayName: String,
-    val primaryColor: Color,
-    val hexCode: String
+    val primaryColor: Color
 ) {
-    CYAN("Turquoise", Color(0xFF00E5FF), "#00E5FF"),
-    BLUE("Electric Blue", Color(0xFF2979FF), "#2979FF"),
-    GREEN("Emerald Green", Color(0xFF00E676), "#00E676"),
-    ORANGE("Neon Orange", Color(0xFFFF9100), "#FF9100"),
-    RED("Crimson Red", Color(0xFFFF1744), "#FF1744"),
-    PURPLE("Royal Purple", Color(0xFFD500F9), "#D500F9"),
-    AMBER("Sun Amber", Color(0xFFFFD600), "#FFD600"),
-    PINK("Hot Pink", Color(0xFFFF4081), "#FF4081")
+    CYAN(Color(0xFF06B6D4)),
+    BLUE(Color(0xFF3B82F6)),
+    GREEN(Color(0xFF10B981)),
+    AMBER(Color(0xFFF59E0B)),
+    ORANGE(Color(0xFFF97316)),
+    RED(Color(0xFFEF4444)),
+    PURPLE(Color(0xFF8B5CF6)),
+    PINK(Color(0xFFEC4899))
 }

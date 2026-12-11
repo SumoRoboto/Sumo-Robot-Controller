@@ -77,6 +77,9 @@ class BluetoothManager(
     @Volatile
     private var isSimulated: Boolean = false
 
+    @Volatile
+    private var simOcv: Float = 8.25f
+
     private var isReceiverRegistered = false
 
     private val discoveryReceiver = object : BroadcastReceiver() {
@@ -266,11 +269,20 @@ class BluetoothManager(
     fun connectVirtual() {
         disconnect()
         isSimulated = true
+        simOcv = 8.25f
         _connectionState.value = BluetoothConnectionState.Connected(
             deviceName = VIRTUAL_DEVICE_NAME,
             address = VIRTUAL_DEVICE_ADDRESS
         )
         startSimulationLoop()
+    }
+
+    /**
+     * Keeps the simulated virtual robot battery synchronized with in-app match drain
+     * so battery level does not jump back up when a simulated session finishes.
+     */
+    fun syncSimulatedBatteryVoltage(voltage: Float) {
+        simOcv = voltage.coerceIn(6.2f, 8.4f)
     }
 
     /**
@@ -308,7 +320,6 @@ class BluetoothManager(
     private fun startSimulationLoop() {
         simulationJob?.cancel()
         simulationJob = scope.launch(Dispatchers.Default) {
-            var simOcv = 8.25f
             var distanceL = 45
             var distanceR = 48
             var lineL = false
