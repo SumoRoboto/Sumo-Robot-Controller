@@ -17,3 +17,10 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 **/.DS_Store
+
+# Docs/ mappából csak a README.md, KANBAN.md és SumoRoboto.pdf kerüljön verziókövetésbe
+Docs/*
+!Docs/README.md
+!Docs/KANBAN.md
+!Docs/SumoRoboto.pdf
+!Docs/.gitkeep
